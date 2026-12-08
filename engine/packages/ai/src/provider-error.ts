@@ -336,8 +336,26 @@ export interface ProviderFailure {
 // retry policy treats as retry-eligible because transient failures arrive in
 // unpredictable shapes while deterministic rejections almost always carry a
 // status or known code.
+/**
+ * A deadline that survives the error schema: providers do send `Retry-After: 1e20`, and the reason structs require a
+ * safe non-negative integer, so an absurd or non-finite value is clamped instead of throwing a schema error inside the
+ * classifier (the failure must classify, never fail).
+ */
+const deadlineMs = (value: number | undefined): number | undefined =>
+  value === undefined || !Number.isFinite(value)
+    ? undefined
+    : Math.min(Math.max(0, Math.trunc(value)), Number.MAX_SAFE_INTEGER)
+
 export function classifyProviderFailure(input: ProviderFailure): AIError["reason"] {
-  const details = { message: input.message, body: input.rawBody, http: input.http, cause: input.cause }
+  const details = {
+    message: input.message,
+    body: input.rawBody,
+    http: input.http,
+    cause: input.cause,
+    // Sanitised up front: `Retry-After: 1e20` and `Infinity` exist in the wild, and the reason schemas accept only safe
+    // non-negative integers. A bad header must classify, not throw.
+    retryAfterMs: deadlineMs(input.retryAfterMs),
+  }
   const body = input.rawBody ?? ""
   const codes = [
     ...providerCodes(input.data),
@@ -386,12 +404,13 @@ export function classifyProviderFailure(input: ProviderFailure): AIError["reason
   // rate-limit evidence (a structured rate-limit code, the advertised Retry-After, or a per-interval phrase) is
   // resolved first, and only wording that survives that stays a quota refusal.
   const now = Date.now()
-  const resetAtMs =
+  const resetAtMs = deadlineMs(
     resetAtFromHeaders(input.http?.headers, now) ??
-    resetAtFrom(input.rateLimit?.reset && Object.values(input.rateLimit.reset)[0], now) ??
-    (input.retryAfterMs === undefined && input.rateLimit?.retryAfterMs === undefined
-      ? undefined
-      : now + (input.retryAfterMs ?? input.rateLimit?.retryAfterMs ?? 0))
+      resetAtFrom(input.rateLimit?.reset && Object.values(input.rateLimit.reset)[0], now) ??
+      (input.retryAfterMs === undefined && input.rateLimit?.retryAfterMs === undefined
+        ? undefined
+        : now + (input.retryAfterMs ?? input.rateLimit?.retryAfterMs ?? 0)),
+  )
   const quotaText = QUOTA_TEXT.test(text)
   const rateLimitCode = codes.some((code) => RATE_LIMIT_CODE.test(code) && !RESOURCE_EXHAUSTED_CODE.test(code))
   const resourceExhaustedBurst = codes.some((code) => RESOURCE_EXHAUSTED_CODE.test(code)) && RATE_LIMIT_BURST_TEXT.test(text)
@@ -408,7 +427,6 @@ export function classifyProviderFailure(input: ProviderFailure): AIError["reason
   if (billing || (input.status === 429 && quotaText && !rateLimitEvidence))
     return new QuotaExceededError({
       ...details,
-      retryAfterMs: input.retryAfterMs,
       resetAtMs,
       limitWindow: limitWindowFor({ text, codes, quota: !billing, billing }),
     })
@@ -428,7 +446,6 @@ export function classifyProviderFailure(input: ProviderFailure): AIError["reason
   )
     return new RateLimitError({
       ...details,
-      retryAfterMs: input.retryAfterMs ?? input.rateLimit?.retryAfterMs,
       rateLimit: input.rateLimit,
       resetAtMs,
       limitWindow: limitWindowFor({ text, codes, quota: false, billing: false }) ?? "burst",
@@ -446,8 +463,7 @@ export function classifyProviderFailure(input: ProviderFailure): AIError["reason
   )
     return new ProviderInternalError({
       ...details,
-      retryAfterMs: input.retryAfterMs,
-      resetAtMs: input.retryAfterMs === undefined ? undefined : now + input.retryAfterMs,
+      resetAtMs: deadlineMs(input.retryAfterMs === undefined ? undefined : now + input.retryAfterMs),
     })
   if (codes.some((code) => INVALID_REQUEST_CODES.has(code))) return new InvalidRequestError(details)
   // Any remaining 4xx is a deterministic rejection of this request.

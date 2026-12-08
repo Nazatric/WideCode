@@ -28,6 +28,30 @@ describe("WideCode recovery classification", () => {
     expect(reason._tag === "RateLimit" ? reason.limitWindow : undefined).toBe("burst")
   })
 
+  test("an absurd Retry-After cannot make classification throw", () => {
+    // Providers do send `Retry-After: 1e20`; the reason schema only accepts safe non-negative integers, so the
+    // deadline is clamped instead of failing validation inside the classifier.
+    const reason = classifyProviderFailure({
+      message: "Too many requests",
+      status: 429,
+      responseHeaders: { "retry-after": "1e20" },
+      retryAfterMs: Number.MAX_SAFE_INTEGER,
+    })
+
+    expect(reason._tag).toBe("RateLimit")
+    const resetAtMs = reason._tag === "RateLimit" ? reason.resetAtMs : undefined
+    expect(resetAtMs === undefined || (Number.isSafeInteger(resetAtMs) && resetAtMs >= 0)).toBe(true)
+
+    const plain = classifyProviderFailure({
+      message: "overloaded",
+      status: 529,
+      retryAfterMs: Number.POSITIVE_INFINITY,
+    })
+    expect(plain._tag).toBe("ProviderInternal")
+    const plainReset = plain._tag === "ProviderInternal" ? plain.resetAtMs : undefined
+    expect(plainReset === undefined || Number.isSafeInteger(plainReset)).toBe(true)
+  })
+
   test("a per-minute token throttle is a rate limit, not context overflow (#58794)", () => {
     expect(isContextOverflowMessage("too many tokens per minute")).toBe(false)
     expect(isContextOverflowMessage("Too many tokens per minute, please retry shortly")).toBe(false)

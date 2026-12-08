@@ -99,12 +99,20 @@ jobs:
         working-directory: engine
       - name: provider failure classification, recovery classes, and chunk timeouts
         run: |
+          set -o pipefail
           bun test --timeout 30000 \
             test/provider-error.test.ts \
             test/recovery-classifier.test.ts \
             test/http-timeout.test.ts \
             test/executor.test.ts \
-            test/error-partial.test.ts
+            test/error-partial.test.ts 2>&1 | tee "$GITHUB_WORKSPACE/ai-tests.log"
+      - name: keep the log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-tests-log
+          path: ${{ github.workspace }}/ai-tests.log
+          if-no-files-found: warn
 
   test-core:
     name: test / core (recovery engine, restart, idempotency)
@@ -124,12 +132,20 @@ jobs:
         run: bun test --timeout 30000 test/recovery
       - name: session runner, retry delegation, and credential/integration suites
         run: |
+          set -o pipefail
           bun test --timeout 30000 \
             test/session-runner-retry.test.ts \
             test/credential.test.ts \
             test/credential-refresh.test.ts \
             test/integration.test.ts \
-            test/integration-refresh.test.ts
+            test/integration-refresh.test.ts 2>&1 | tee "$GITHUB_WORKSPACE/core-tests.log"
+      - name: keep the log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-tests-log
+          path: ${{ github.workspace }}/core-tests.log
+          if-no-files-found: warn
 
   test-server:
     name: test / server (recovery API, credential rotation)

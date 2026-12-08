@@ -7572,6 +7572,30 @@ describe("SessionRunnerLLM", () => {
     ])
   })
 
+  scenario("fails a step whose provider stops sending, so the retry can act", function* (s) {
+    yield* s.admit("Stall the stream")
+    // The connection is open and nothing ever arrives: the case a phone hits when the radio silently drops.
+    yield* s.llm.always(Stream.never)
+
+    const scheduled = yield* subscribeRetries(s)
+    const run = yield* s.resume.pipe(Effect.forkChild)
+    // Virtual time only moves when asked, so keep it moving until the step's chunk ceiling fires.
+    yield* Effect.repeat(TestClock.adjust("5 seconds"), 12).pipe(Effect.forkChild)
+    yield* Queue.take(scheduled)
+
+    // The provider answers the retried attempt.
+    yield* s.llm.always(TestLLM.text("Recovered", "recovered"))
+    yield* TestClock.adjust(RETRY_GAPS_MAX[0]!)
+    yield* Fiber.join(run)
+
+    // The stall ended the attempt rather than the turn: the assistant message carries the answer.
+    const context = yield* s.context
+    expect(context.filter((message) => message.type === "assistant").at(-1)).toMatchObject({
+      finish: "stop",
+    })
+    expect(s.requests).toHaveLength(2)
+  })
+
   scenario("stops once the retry allowance is spent", function* (s) {
     yield* s.admit("Exhaust retries")
     const failure = providerUnavailable()

@@ -202,6 +202,9 @@ export const policy = (
         : yield* Effect.serviceOption(RecoveryStore.Service)
     // The first target this policy ever saw is the step's original, and the one a resume returns to.
     let original: RecoverySchema.Target | undefined
+    // When this step first failed. The step's elapsed ceiling is measured from here, so a chain of fallback targets
+    // cannot keep a user waiting past it.
+    let firstFailureAtMs: number | undefined
     /** Writes the step's place in recovery, so an Android kill cannot lose which target it moved to. */
     const remember = (
       target: RecoverySchema.Target,
@@ -313,7 +316,11 @@ export const policy = (
             })
           }
         } else if (engine !== undefined && settings?.enabled === true && classified !== undefined) {
-          // The provider policy is done with this target. Another authorized target may still serve the step.
+          // The provider policy is done with this target. Another authorized target may still serve the step — unless
+          // the step has already spent its whole elapsed allowance on failures.
+          if (firstFailureAtMs === undefined) firstFailureAtMs = yield* Clock.currentTimeMillis
+          const elapsed = (yield* Clock.currentTimeMillis) - firstFailureAtMs
+          const withinElapsed = elapsed < settings.maxElapsedMsPerStep
           const recovering = engine
           const observation = {
             failureClass: classified.failureClass,
@@ -324,27 +331,29 @@ export const policy = (
             yield* observe({ ...observation, kind: "paused_offline" })
             yield* network.value.waitOnline
           }
-          const switched = yield* failover({
-            policy: settings,
-            current: target,
-            failure: classified,
-            requirement: input.requirement,
-            online,
-            sessionID,
-            step: input.step,
-            hooks,
-            capabilities: (target) =>
-              Effect.gen(function* () {
-                const known = yield* recovering.capabilitiesFor(target)
-                if (known !== undefined || learn === undefined) return known
-                const described = yield* learn(target).pipe(Effect.orElseSucceed(() => undefined))
-                // Remember it: the resolver runs again on every decision, and the API reports the same record.
-                if (described !== undefined) yield* recovering.registerCapabilities(target, described)
-                return described
-              }),
-            allow: Option.isSome(health) ? health.value.allow : () => Effect.succeed(true),
-            visited,
-          })
+          const switched = withinElapsed
+            ? yield* failover({
+                policy: settings,
+                current: target,
+                failure: classified,
+                requirement: input.requirement,
+                online,
+                sessionID,
+                step: input.step,
+                hooks,
+                capabilities: (target) =>
+                  Effect.gen(function* () {
+                    const known = yield* recovering.capabilitiesFor(target)
+                    if (known !== undefined || learn === undefined) return known
+                    const described = yield* learn(target).pipe(Effect.orElseSucceed(() => undefined))
+                    // Remember it: the resolver runs again on every decision, and the API reports the same record.
+                    if (described !== undefined) yield* recovering.registerCapabilities(target, described)
+                    return described
+                  }),
+                allow: Option.isSome(health) ? health.value.allow : () => Effect.succeed(true),
+                visited,
+              })
+            : undefined
           if (switched !== undefined) {
             yield* remember(switched, { phase: "SWITCHING_TARGET" }, 1)
             yield* observe({ failureClass: classified.failureClass, message: classified.message, attempt: 1, kind: "model_switched", from: target, target: switched })

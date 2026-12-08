@@ -31,6 +31,11 @@ health, network, the durable row) was inert in the server while its unit tests, 
 stayed green. Anything added to the engine from here on must be threaded the same way: `RecoveryStore.node` and friends
 are deps of `SessionRunner.node`, and `runStep` passes the resolved services into `SessionRunnerRetry.make`.
 
+**Two ceilings are live:** a step fails an attempt whose provider goes silent for `chunkTimeoutMs` (45 s default) — a
+stalled stream is a transport read failure, retryable while nothing was published — and a step that has spent
+`maxElapsedMsPerStep` (180 s) on failures starts no further hop, however many targets its chain has. The remaining
+ceilings (`fastFallbackThresholdMs`, `pinFallbackForSession`) are still unimplemented.
+
 **Shared breaker:** every failure the runner judges to be about the target (outage, throttle, quota, model unavailable,
 terminal auth) is recorded in `RecoveryHealth`, so the next step — in this session, another one, or a parallel subagent —
 reads one verdict instead of re-proving the target dead; a step that completes on a target clears it. Failures that say

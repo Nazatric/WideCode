@@ -424,6 +424,8 @@ const layer = Layer.effect(
             })),
           )
         const activeCwd = yield* cwd.current(sessionID)
+        // The step's own ceiling on silence: a provider that stops sending is failed so the retry policy can act.
+        const ceiling = yield* recoveryPolicy.get
         const endsTurnTool =
           (yield* flags.enabled("codemode_agents")) &&
           CodeModeAgents.sessionMarker(loaded.session.id, loaded.session.metadata)?.structured === true
@@ -447,6 +449,7 @@ const layer = Layer.effect(
             },
             ...(endsTurnTool === undefined ? {} : { endsTurnTool }),
             retryAttempt,
+            chunkTimeoutMs: ceiling.chunkTimeoutMs,
             retry: (cause, error, proposed) =>
               Effect.gen(function* () {
                 // Only a renew credential makes a 401 recoverable; everything else is classified as it always was.

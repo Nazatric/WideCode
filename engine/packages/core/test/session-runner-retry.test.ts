@@ -349,6 +349,36 @@ describe("SessionRunnerRetry.policy", () => {
     }).pipe(Effect.provide(Layer.merge(RecoveryAuth.layer, RecoveryPolicyState.layer()))),
   )
 
+  it.effect("does not start another hop once the step has spent its elapsed allowance", () =>
+    Effect.gen(function* () {
+      const seen: SessionRunnerRetry.Observation[] = []
+      const policy = yield* SessionRunnerRetry.policy(
+        SessionSchema.ID.make("ses_elapsed"),
+        (observation) => Effect.sync(() => void seen.push(observation)),
+        () => Effect.succeed({ tools: true, modalities: ["text"] as const, contextLimit: 1_000_000, local: false }),
+      )
+      // An exhausted elapsed allowance: the step ends here even though the chain has another target.
+      const decision = yield* policy({
+        ...input(internal, false),
+        requirement: { tools: true, modalities: ["text"], estimatedPromptTokens: 1_000 },
+      })
+
+      expect(decision.retry).toBe(false)
+      expect(seen.map((observation) => observation.kind)).toEqual(["exhausted"])
+      expect(seen.some((observation) => observation.kind === "model_switched")).toBe(false)
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          RecoveryPolicyState.layer({
+            maxElapsedMsPerStep: 0,
+            fallbackChains: { "provider/model": [{ providerID: "google", modelID: "gemini" }] },
+          }),
+          LayerNode.compile(PluginHooks.node),
+        ),
+      ),
+    ),
+  )
+
   it.effect("publishes a dead target to every other step through the shared breaker", () =>
     Effect.gen(function* () {
       const health = yield* RecoveryHealth.Service

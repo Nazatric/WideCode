@@ -5,11 +5,12 @@ import {
   AIError,
   ContentPolicyError,
   InvalidProviderOutputError,
+  TransportError,
   type LLMRequest,
   type ToolCall,
 } from "@opencode/ai/effect"
 import type { Agent } from "@opencode/schema/agent"
-import { Cause, Clock, Data, Deferred, Effect, Exit, Fiber, Option, Stream } from "effect"
+import { Cause, Clock, Data, Deferred, Duration, Effect, Exit, Fiber, Option, Stream } from "effect"
 import { SessionError } from "@opencode/schema/session-error"
 import { Bus } from "../../bus.js"
 import { Permission } from "../../permission.js"
@@ -58,6 +59,12 @@ interface Input {
   readonly prepared: Omit<SessionModelRequest.Prepared, "event">
   /** Set when this attempt runs because an earlier one in the step scheduled a retry. */
   readonly retryAttempt?: number
+  /**
+   * How long the provider may stay silent before the attempt is failed. A stream that stops sending is not a model
+   * that is still thinking: on a phone the connection is often gone, and waiting forever leaves the user with a
+   * spinner no retry or fallback can rescue.
+   */
+  readonly chunkTimeoutMs?: number
   readonly retry: (
     cause: AIError,
     error: SessionError.Error,
@@ -148,10 +155,34 @@ export const make = Effect.gen(function* () {
     // A local execution starts only after its Tool.Called publication completes.
     // Read to the end, not just the finish event, so the next request can reuse this response.
     // The span covers only the provider stream, so model time separates from tools, which run in this consumer.
-    const providerStream = llm.stream(input.prepared.request, input.prepared.options).pipe(
-      Stream.withSpan("LLM.stream", { attributes: modelAttributes }),
-      Stream.runForEach((event) =>
-        Effect.gen(function* () {
+    const chunkTimeoutMs = input.chunkTimeoutMs ?? 0
+    const providerStream = llm
+      .stream(input.prepared.request, input.prepared.options)
+      .pipe(
+        Stream.withSpan("LLM.stream", { attributes: modelAttributes }),
+        // Only when the policy asks for one: a stalled read is a transport failure, retryable while nothing was
+        // published and an ambiguous delivery once output exists.
+        Stream.timeoutOrElse({
+          duration: chunkTimeoutMs > 0 ? Duration.millis(chunkTimeoutMs) : Duration.infinity,
+          orElse: () =>
+            Stream.suspend(() =>
+              Stream.fail(
+                new AIError({
+                  reason: new TransportError({
+                    message: `No data from the provider for ${Math.round(chunkTimeoutMs / 1_000)}s`,
+                    transport: "http",
+                    operation: "read",
+                    code: "chunk-timeout",
+                    phase: "receive",
+                    delivery: publisher.outputStarted() ? "ambiguous" : "not-sent",
+                    recovery: publisher.outputStarted() ? "retry-full" : "retry-connect",
+                  }),
+                }),
+              ),
+            ),
+        }),
+        Stream.runForEach((event) =>
+          Effect.gen(function* () {
           if (publisher.providerFailed()) return
           // Wait here, where cancellation still works, rather than inside the uninterruptible publish.
           if (!publisher.hasStarted()) yield* Fiber.join(pendingStartSnapshot)

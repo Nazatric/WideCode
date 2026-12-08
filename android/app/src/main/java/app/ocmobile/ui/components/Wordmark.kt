@@ -26,17 +26,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import app.ocmobile.ui.theme.Oc
 
-/** The pixel "opencode" wordmark: "open" dimmer, "code" brighter; the lower part of the letters a little darker. */
+/** The pixel "widecode" wordmark: "wide" dimmer, "code" brighter; the lower part of the letters a little darker. */
 private val glyphs = mapOf(
     'o' to listOf("....", "XXXX", "X..X", "X..X", "X..X", "XXXX", "....", "...."),
-    'p' to listOf("....", "XXXX", "X..X", "X..X", "X..X", "XXXX", "X...", "X..."),
     'e' to listOf("....", "XXXX", "X..X", "XXXX", "X...", "XXXX", "....", "...."),
-    'n' to listOf("....", "XXX.", "X..X", "X..X", "X..X", "X..X", "....", "...."),
     'c' to listOf("....", "XXXX", "X...", "X...", "X...", "XXXX", "....", "...."),
     'd' to listOf("...X", "...X", "XXXX", "X..X", "X..X", "XXXX", "....", "...."),
+    'w' to listOf("....", "X..X", "X..X", "X..X", "XXXX", ".XX.", "....", "...."),
+    'i' to listOf(".XX.", "....", ".XX.", ".XX.", ".XX.", ".XX.", "....", "...."),
+    'k' to listOf("....", "X..X", "X.X.", "XX..", "X.X.", "X..X", "....", "...."),
 )
 
-private const val WORD = "opencode"
+private const val WORD = "widecode"
 private const val COLS = WORD.length * 4 + (WORD.length - 1)
 private const val ROWS = 8
 

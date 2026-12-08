@@ -16,6 +16,7 @@ import { SessionSchema } from "../schema.js"
 import { RecoveryClassifier } from "../../recovery/classifier.js"
 import { RecoveryFallback } from "../../recovery/fallback.js"
 import { RecoveryHealth } from "../../recovery/health.js"
+import { RecoveryStore } from "../../recovery/store.js"
 import { attemptsBudget } from "../../recovery/orchestrator.js"
 import { RecoveryNetwork } from "../../recovery/network.js"
 import { RecoveryPolicyState } from "../../recovery/policy.js"
@@ -134,6 +135,8 @@ export const policy = (
   sessionID: SessionSchema.ID,
   observe: Observe = () => Effect.void,
   learn?: Learn,
+  /** Targets an earlier process already left behind, so a resumed step does not walk back into one. */
+  resumed: ReadonlyArray<RecoverySchema.Target> = [],
 ) =>
   Effect.gen(function* () {
     const decide = yield* ModelRetry.policy
@@ -144,10 +147,36 @@ export const policy = (
     const hooks = yield* Effect.serviceOption(PluginHooks.Service)
     const health = yield* Effect.serviceOption(RecoveryHealth.Service)
     // Targets this step has already left behind; a step never ping-pongs back to one it gave up on.
-    const visited: Array<RecoverySchema.Target> = []
+    const visited: Array<RecoverySchema.Target> = [...resumed]
+    const store = yield* Effect.serviceOption(RecoveryStore.Service)
+    // The first target this policy ever saw is the step's original, and the one a resume returns to.
+    let original: RecoverySchema.Target | undefined
     // Attempts are budgeted per target, so a step that moves on gets that target's fresh allowance rather than
     // inheriting the number of attempts the previous one burned.
     const perTarget = new Map<string, number>()
+    /** Writes the step's place in recovery, so an Android kill cannot lose which target it moved to. */
+    const remember = (
+      target: RecoverySchema.Target,
+      patch: Partial<RecoverySchema.SessionState> & { readonly phase: RecoverySchema.Phase },
+      attempt: number,
+    ) =>
+      Option.isSome(store)
+        ? Effect.gen(function* () {
+            const existing = yield* store.value.getSession(sessionID)
+            yield* store.value.putSession({
+              sessionID,
+              stepID: existing?.stepID ?? "",
+              originalModelRef: original ?? target,
+              activeModelRef: target,
+              attempt,
+              visitedTargets: [...visited],
+              updatedAtMs: yield* Clock.currentTimeMillis,
+              ...(existing?.nextWakeAtMs === undefined ? {} : { nextWakeAtMs: existing.nextWakeAtMs }),
+              ...patch,
+            })
+          })
+        : Effect.void
+
     return (input: Input) =>
       Effect.gen(function* () {
         const next = yield* decide(input)
@@ -160,6 +189,7 @@ export const policy = (
               providerID: input.model.providerID,
               modelID: input.model.id,
             }
+            original ??= target
             const classified = yield* consult(hooks, {
               sessionID,
               target,
@@ -207,6 +237,7 @@ export const policy = (
                 visited,
               })
               if (switched !== undefined) {
+                yield* remember(switched, { phase: "SWITCHING_TARGET" }, next.attempt)
                 yield* observe({
                   ...observation,
                   kind: "model_switched",
@@ -217,6 +248,15 @@ export const policy = (
               }
               const terminal =
                 classified.failureClass === "AUTH_TERMINAL" || classified.failureClass === "BILLING_OR_HARD_QUOTA"
+              // A step that ended for a human or for good leaves that behind for the boot reconciler to read.
+              yield* remember(
+                target,
+                {
+                  phase: terminal ? "PAUSED_NEEDS_USER" : "EXHAUSTED",
+                  lastError: classified,
+                },
+                next.attempt,
+              )
               yield* observe({ ...observation, kind: terminal ? "auth_required" : "exhausted" })
               return { retry: false as const }
             }
@@ -244,7 +284,12 @@ export const policy = (
       })
   })
 
-export const make = (bus: Bus.Interface, sessionID: SessionSchema.ID, learn?: Learn) =>
+export const make = (
+  bus: Bus.Interface,
+  sessionID: SessionSchema.ID,
+  learn?: Learn,
+  resumed: ReadonlyArray<RecoverySchema.Target> = [],
+) =>
   Effect.gen(function* () {
     // The durable state and the phone both learn about a decision here, once, at the moment it is taken.
     const observe: Observe = (observation) =>
@@ -284,7 +329,7 @@ export const make = (bus: Bus.Interface, sessionID: SessionSchema.ID, learn?: Le
           message: observation.message,
         })
       })
-    const decide = yield* policy(sessionID, observe, learn)
+    const decide = yield* policy(sessionID, observe, learn, resumed)
     const wait = (input: {
       readonly decision: Decision
       readonly assistantMessageID: SessionMessage.ID
@@ -302,5 +347,10 @@ export const make = (bus: Bus.Interface, sessionID: SessionSchema.ID, learn?: Le
         const remaining = Math.max(0, scheduled + input.decision.delay - (yield* Clock.currentTimeMillis))
         yield* Effect.sleep(Duration.millis(remaining))
       })
-    return { decide, wait }
+    // The step finished (or the turn ended it): nothing is left for a restart to resume.
+    const settle: Effect.Effect<void> = Effect.gen(function* () {
+      const store = yield* Effect.serviceOption(RecoveryStore.Service)
+      if (Option.isSome(store)) yield* store.value.deleteSession(sessionID)
+    })
+    return { decide, wait, settle }
   })

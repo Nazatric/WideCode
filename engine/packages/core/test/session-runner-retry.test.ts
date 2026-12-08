@@ -6,7 +6,7 @@ import { Model } from "@opencode/schema/model"
 import { Provider } from "@opencode/core/provider"
 import { SessionSchema } from "@opencode/core/session/schema"
 import { PluginHooks } from "@opencode/core/plugin/hooks"
-import { RecoveryHealth, RecoveryPolicyState } from "@opencode/core/recovery"
+import { RecoveryHealth, RecoveryPolicyState, RecoveryStore } from "@opencode/core/recovery"
 import { SessionRunnerRetry } from "@opencode/core/session/runner/retry"
 import { toSessionError } from "@opencode/core/session/to-session-error"
 import { Clock, Duration, Effect, Layer } from "effect"
@@ -200,6 +200,89 @@ describe("SessionRunnerRetry.policy", () => {
             fallbackChains: { "provider/model": [{ providerID: "google", modelID: "gemini" }] },
           }),
           LayerNode.compile(PluginHooks.node),
+        ),
+      ),
+    ),
+  )
+
+  it.effect("writes the step's place in recovery so a kill cannot lose the target it moved to", () =>
+    Effect.gen(function* () {
+      const store = yield* RecoveryStore.Service
+      const gemini = { providerID: "google", modelID: "gemini" }
+      const policy = yield* SessionRunnerRetry.policy(
+        SessionSchema.ID.make("ses_persist"),
+        () => Effect.void,
+        () => Effect.succeed({ tools: true, modalities: ["text"] as const, contextLimit: 1_000_000, local: false }),
+      )
+      const ask = (attempt: number) => policy({ ...input(internal), requirement: { tools: true, modalities: ["text"], estimatedPromptTokens: 1_000 } })
+      // Spend the outage budget, then switch.
+      for (let i = 0; i < 10; i++) {
+        const decision = yield* ask(i)
+        if (!decision.retry) break
+        if ("switchTo" in decision && decision.switchTo) break
+      }
+
+      const state = yield* store.getSession("ses_persist")
+      expect(state?.phase).toBe("SWITCHING_TARGET")
+      expect(state?.activeModelRef).toEqual(gemini)
+      // The target the step began on is kept, so a resolution can return to it.
+      expect(state?.originalModelRef).toEqual({ providerID: "provider", modelID: "model" })
+      expect(state?.visitedTargets).toEqual([{ providerID: "provider", modelID: "model" }])
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          RecoveryStore.memory(),
+          RecoveryPolicyState.layer({
+            fallbackChains: { "provider/model": [{ providerID: "google", modelID: "gemini" }] },
+          }),
+        ),
+      ),
+    ),
+  )
+
+  it.effect("never walks back into a target an earlier process left behind", () =>
+    Effect.gen(function* () {
+      const store = yield* RecoveryStore.Service
+      // The resumed row says gemini was already tried and abandoned before the process died.
+      yield* store.putSession({
+        sessionID: "ses_resume",
+        stepID: "1",
+        originalModelRef: { providerID: "provider", modelID: "model" },
+        activeModelRef: { providerID: "provider", modelID: "model" },
+        phase: "SWITCHING_TARGET",
+        attempt: 4,
+        visitedTargets: [{ providerID: "google", modelID: "gemini" }],
+        updatedAtMs: 0,
+      })
+
+      const resumed = (yield* store.getSession("ses_resume"))?.visitedTargets ?? []
+      const policy = yield* SessionRunnerRetry.policy(
+        SessionSchema.ID.make("ses_resume"),
+        () => Effect.void,
+        () => Effect.succeed({ tools: true, modalities: ["text"] as const, contextLimit: 1_000_000, local: false }),
+        resumed,
+      )
+      const decisions: Array<SessionRunnerRetry.Decision | { retry: false }> = []
+      for (let i = 0; i < 10; i++) {
+        const decision = yield* policy({
+          ...input(internal),
+          requirement: { tools: true, modalities: ["text"], estimatedPromptTokens: 1_000 },
+        })
+        decisions.push(decision)
+        if (!decision.retry) break
+        if ("switchTo" in decision && decision.switchTo) break
+      }
+
+      // Nothing left to switch to, so the step ends instead of returning to the abandoned target.
+      expect(decisions.some((decision) => decision.retry && "switchTo" in decision)).toBe(false)
+      expect((yield* store.getSession("ses_resume"))?.phase).toBe("EXHAUSTED")
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          RecoveryStore.memory(),
+          RecoveryPolicyState.layer({
+            fallbackChains: { "provider/model": [{ providerID: "google", modelID: "gemini" }] },
+          }),
         ),
       ),
     ),

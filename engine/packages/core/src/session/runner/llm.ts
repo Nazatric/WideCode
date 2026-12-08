@@ -2,7 +2,7 @@ export * as SessionRunnerLLM from "./llm.js"
 
 import { Message } from "@opencode/ai/effect"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
-import { Cause, Effect, Exit, FiberMap, Layer } from "effect"
+import { Cause, Effect, Exit, FiberMap, Layer, Option } from "effect"
 import { Database } from "../../database/database.js"
 import { Bus } from "../../bus.js"
 import { CodeModeAgents } from "../../codemode/agents.js"
@@ -41,6 +41,7 @@ import { Model } from "@opencode/schema/model"
 import { Provider } from "@opencode/schema/provider"
 import { ModelResolver } from "../../model-resolver.js"
 import { RecoveryCapabilities } from "../../recovery/capabilities.js"
+import { RecoveryStore } from "../../recovery/store.js"
 import { SessionRunnerRetry } from "./retry.js"
 import { SessionStep } from "./step.js"
 import { PersistentPty } from "../../persistent-pty/index.js"
@@ -306,7 +307,14 @@ const layer = Layer.effect(
     ) {
       const sessionID = first.session.id
       let assistantMessageID = SessionMessage.ID.create()
-      const retry = yield* SessionRunnerRetry.make(bus, sessionID, describeTarget)
+      // A step that was interrupted mid-recovery (an Android kill, a crash) resumes on the target it had moved to,
+      // with the targets it already left behind still out of bounds.
+      const resumed = yield* Effect.serviceOption(RecoveryStore.Service).pipe(
+        Effect.flatMap((recovery) =>
+          Option.isSome(recovery) ? recovery.value.getSession(sessionID) : Effect.succeed(undefined),
+        ),
+      )
+      const retry = yield* SessionRunnerRetry.make(bus, sessionID, describeTarget, resumed?.visitedTargets ?? [])
       let initial: SessionContext.Loaded | undefined = first
       let recoverOverflow = true
       let mediaRecoveries = MAX_MEDIA_RECOVERIES
@@ -314,7 +322,7 @@ const layer = Layer.effect(
       let recoverContinuation = true
       let retryAttempt: number | undefined
       // Set when the recovery engine moved this step to another target; every attempt after it runs on that model.
-      let failover: RecoverySchema.Target | undefined
+      let failover: RecoverySchema.Target | undefined = resumed?.activeModelRef
       while (true) {
         // Reuse boundary preparation once; retries refresh context without delivering more input.
         const loaded =
@@ -444,6 +452,8 @@ const layer = Layer.effect(
         retryAttempt = undefined
         const completed = yield* SessionStep.Outcome.$match(outcome, {
           Completed: Effect.fnUntraced(function* (outcome) {
+            // The step is done; a restart has nothing to resume.
+            yield* retry.settle
             // The Session is about to go idle, which leaves the background summary time to finish.
             if (!outcome.needsContinuation)
               yield* compaction.precompute(

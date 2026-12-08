@@ -100,12 +100,22 @@ jobs:
       - name: provider failure classification, recovery classes, and chunk timeouts
         run: |
           set -o pipefail
-          bun test --timeout 30000 \
+          log="$GITHUB_WORKSPACE/ai-tests.log"
+          annotate() {
+            grep -aE '^\(fail\)|error:|Expected|Received|at .*\.test\.ts' "$log" | head -60 | while IFS= read -r line; do
+              echo "::error::${line//$'\r'/}"
+            done
+          }
+          if bun test --timeout 30000 \
             test/provider-error.test.ts \
             test/recovery-classifier.test.ts \
             test/http-timeout.test.ts \
             test/executor.test.ts \
-            test/error-partial.test.ts 2>&1 | tee "$GITHUB_WORKSPACE/ai-tests.log"
+            test/error-partial.test.ts 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          annotate
+          exit 1
       - name: keep the log on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -133,12 +143,23 @@ jobs:
       - name: session runner, retry delegation, and credential/integration suites
         run: |
           set -o pipefail
-          bun test --timeout 30000 \
+          log="$GITHUB_WORKSPACE/core-tests.log"
+          annotate() {
+            # Annotations travel over api.github.com, which stays readable even when the log host is blocked.
+            grep -aE '^\(fail\)|error:|Expected|Received|at .*\.test\.ts' "$log" | head -60 | while IFS= read -r line; do
+              echo "::error::${line//$'\r'/}"
+            done
+          }
+          if bun test --timeout 30000 \
             test/session-runner-retry.test.ts \
             test/credential.test.ts \
             test/credential-refresh.test.ts \
             test/integration.test.ts \
-            test/integration-refresh.test.ts 2>&1 | tee "$GITHUB_WORKSPACE/core-tests.log"
+            test/integration-refresh.test.ts 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          annotate
+          exit 1
       - name: keep the log on failure
         if: failure()
         uses: actions/upload-artifact@v4

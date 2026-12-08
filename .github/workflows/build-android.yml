@@ -104,7 +104,17 @@ jobs:
       - name: accept SDK licenses
         run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
       - name: unit tests
-        run: gradle --no-daemon :app:testDebugUnitTest
+        run: |
+          set -o pipefail
+          log="$GITHUB_WORKSPACE/android-unit-tests.log"
+          if gradle --no-daemon --console=plain :app:testDebugUnitTest --stacktrace 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          # Kotlin compile errors and failing assertions become annotations, which stay readable from the API.
+          grep -aE '^(e|w): |FAILED|Expected|tests completed' "$log" | head -60 | while IFS= read -r line; do
+            echo "::error::${line//$'\r'/}"
+          done
+          exit 1
       - name: upload test report
         if: always()
         uses: actions/upload-artifact@v4
@@ -114,7 +124,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: assemble debug APK
-        run: gradle --no-daemon :app:assembleDebug
+        run: |
+          set -o pipefail
+          log="$GITHUB_WORKSPACE/android-assemble.log"
+          if gradle --no-daemon --console=plain :app:assembleDebug --stacktrace 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          grep -aE '^(e|w): |FAILED|error:|Expected' "$log" | head -60 | while IFS= read -r line; do
+            echo "::error::${line//$'\r'/}"
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: widecode-debug-apk

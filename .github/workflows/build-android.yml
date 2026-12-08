@@ -82,7 +82,7 @@ jobs:
   apk:
     name: android / unit tests + debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: android
@@ -110,23 +110,7 @@ jobs:
           if gradle --no-daemon --console=plain :app:compileDebugKotlin 2>&1 | tee "$log"; then
             exit 0
           fi
-          # GitHub keeps ten annotations per step and truncates long ones, so the compiler errors are posted in chunks:
-          # ten annotations of about 700 characters each is enough to see a whole file's worth of damage.
-          grep -a '^e: ' "$log" | sed 's#file:///[^ ]*/android/##' > "$GITHUB_WORKSPACE/compile-errors.txt"
-          python3 - "$GITHUB_WORKSPACE/compile-errors.txt" <<'SCRIPT'
-import sys
-lines = [line.rstrip("\r\n") for line in open(sys.argv[1], errors="replace")]
-chunks, current = [], ""
-for line in lines:
-    if len(current) + len(line) + 1 > 640:
-        chunks.append(current)
-        current = ""
-    current += line + "\n"
-if current:
-    chunks.append(current)
-for chunk in chunks[:10]:
-    print("::error title=kotlin::" + chunk.replace("%", "%25").replace("\n", "%0A"))
-SCRIPT
+          python3 "$GITHUB_WORKSPACE/.github/scripts/annotate.py" "$log" kotlin
           exit 1
       - name: unit tests
         run: |
@@ -135,15 +119,8 @@ SCRIPT
           if gradle --no-daemon --console=plain :app:testDebugUnitTest --stacktrace 2>&1 | tee "$log"; then
             exit 0
           fi
-          # One annotation carries every compiler error: GitHub keeps only ten annotations per step, and the log host
-          # is not reachable everywhere, so the whole list travels in a single message (%0A is a newline).
-          msg=""
-          while IFS= read -r line; do
-            line="${line//%/%25}"
-            line="${line//$'\r'/}"
-            msg+="${line}%0A"
-          done < <(grep -a '^e: ' "$log" | sed 's#file:///[^ ]*/android/##' | head -120)
-          echo "::error title=Kotlin errors::${msg:-no e: lines in the log}"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/annotate.py" "$log" kotlin
+          grep -aE 'FAILED|tests completed' "$log" | head -20
           exit 1
       - name: upload test report
         if: always()
@@ -160,13 +137,7 @@ SCRIPT
           if gradle --no-daemon --console=plain :app:assembleDebug --stacktrace 2>&1 | tee "$log"; then
             exit 0
           fi
-          msg=""
-          while IFS= read -r line; do
-            line="${line//%/%25}"
-            line="${line//$'\r'/}"
-            msg+="${line}%0A"
-          done < <(grep -aE '^(e|w): |FAILED|error:' "$log" | sed 's#file:///[^ ]*/android/##' | head -120)
-          echo "::error title=Gradle errors::${msg:-no compiler lines in the log}"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/annotate.py" "$log" kotlin
           exit 1
       - uses: actions/upload-artifact@v4
         with:

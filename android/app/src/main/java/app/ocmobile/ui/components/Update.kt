@@ -188,7 +188,7 @@ private fun WhatsNewHost() {
     if (!p.onboarded || p.seenVersion == now) return
     val lines = WhatsNew.notes[now]
     if (lines.isNullOrEmpty()) { LaunchedEffect(now) { p.seenVersion = now }; return }
-    // someone who had the old cl0udly keeps it until they say "Try it" on the card
+    // someone who had the old WideCode keeps it until they say "Try it" on the card
     val offer = p.seenVersion.isNotEmpty() && !p.designOffered && now.startsWith("0.0.3")
     LaunchedEffect(offer) { if (offer && p.edition == "cloud") p.cloudStyle = "classic" }
     UpdateCard(now, lines, offer) { p.designOffered = true; p.seenVersion = now }
@@ -227,7 +227,7 @@ object WhatsNew {
         ),
         "0.0.2 beta-3" to listOf(
             "Major bug fix: error 413 with Pollinations, crashes, the input hiding a draft",
-            "Reflect: your time with cl0udly over a week, a month or a year",
+            "Reflect: your time with WideCode over a week, a month or a year",
             "Tabs at the bottom, chats grouped by day, state or folder, a small + menu",
             "A Files button under a reply; folder and branch above the input in code chats",
             "Hold the mic to dictate; code wrap, + and − in changes, text size",

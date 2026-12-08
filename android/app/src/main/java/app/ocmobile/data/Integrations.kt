@@ -14,7 +14,7 @@ import java.io.File
  * themselves. An integration is a folder in OpenCode's config, integrations/<name>, with integration.json:
  *   { "name": "...", "description": "...", "command": "python3 bot.py",
  *     "settings": [ { "key": "TELEGRAM_TOKEN", "label": "Bot token", "secret": true } ] }
- * cl0udly lists them, keeps the settings you fill in (settings.json, next to it, never sent anywhere),
+ * WideCode lists them, keeps the settings you fill in (settings.json, next to it, never sent anywhere),
  * starts and stops the command with the settings and OPENCODE_URL / OPENCODE_SERVER_PASSWORD in its
  * environment. The bot talks to OpenCode's HTTP API itself, so its chats are ordinary sessions and show
  * in the chat list with their history. The agent can write new ones: the skill below describes the format.
@@ -55,7 +55,7 @@ object Integrations {
 
     fun start(i: Integration) {
         if (isRunning(i.id) || i.command.isBlank()) return
-        val env = values(i) + mapOf("OPENCODE_URL" to "http://127.0.0.1:${Graph.prefs.serverPort}", "OPENCODE_SERVER_PASSWORD" to Graph.prefs.serverPassword, "CL0UDLY_INTEGRATION" to i.id)
+        val env = values(i) + mapOf("OPENCODE_URL" to "http://127.0.0.1:${Graph.prefs.serverPort}", "OPENCODE_SERVER_PASSWORD" to Graph.prefs.serverPassword, "WIDECODE_INTEGRATION" to i.id)
         val log = File(i.dir, "integration.log").also { if (it.length() > 1_000_000) it.delete() }
         // inside Ubuntu, like the server: the bot sees the same files and tools as the agent
         running[i.id] = Graph.runtime.startGuest(listOf("/bin/bash", "-lc", i.command), "/root/.config/opencode/integrations/${i.id}", env, log)
@@ -67,7 +67,7 @@ object Integrations {
 
     /** The skill that tells the agent how integrations look, so "make me a Telegram bot" ends in one that shows here. */
     fun installSkill() = runCatching {
-        val f = File(Graph.paths.host("/root/.config/opencode/skill/cl0udly-integrations"), "SKILL.md")
+        val f = File(Graph.paths.host("/root/.config/opencode/skill/WideCode-integrations"), "SKILL.md")
         if (f.exists() && f.readText().contains("format: 1")) return@runCatching
         f.parentFile.mkdirs(); root.mkdirs()
         f.writeText(SKILL)
@@ -75,11 +75,11 @@ object Integrations {
 
     private val SKILL = """
 ---
-name: cl0udly-integrations
-description: Make an integration (Telegram bot, Discord bot, webhook bridge) that cl0udly lists in Settings, starts and stops. Use when asked for a bot or a bridge to a chat service.
+name: WideCode-integrations
+description: Make an integration (Telegram bot, Discord bot, webhook bridge) that WideCode lists in Settings, starts and stops. Use when asked for a bot or a bridge to a chat service.
 ---
 <!-- format: 1 -->
-# cl0udly integrations
+# WideCode integrations
 
 An integration is a folder in OpenCode's config: `INTEGRATIONS_PATH/<id>/`.
 
@@ -91,18 +91,18 @@ An integration is a folder in OpenCode's config: `INTEGRATIONS_PATH/<id>/`.
    ```
 2. The program the command runs, in the same folder. Keep dependencies small (standard library or one package; install them in the command if needed, e.g. `pip install -q x && python3 bot.py`).
 
-cl0udly starts the command in that folder with these environment variables:
-- every setting by its key (the user fills them in cl0udly; never hard-code tokens),
+WideCode starts the command in that folder with these environment variables:
+- every setting by its key (the user fills them in WideCode; never hard-code tokens),
 - `OPENCODE_URL`: the OpenCode server, e.g. http://127.0.0.1:4096,
 - `OPENCODE_SERVER_PASSWORD`: send it as HTTP basic auth, user `opencode`,
-- `CL0UDLY_INTEGRATION`: the folder name.
-Output goes to `integration.log` next to it, which cl0udly shows.
+- `WIDECODE_INTEGRATION`: the folder name.
+Output goes to `integration.log` next to it, which WideCode shows.
 
 Talking to the agent (OpenCode HTTP API):
 - `POST /session` with `{"title": "Telegram: <user name>"}` creates a chat; keep one session per remote user or chat and remember its id in a file in the folder, so the history continues.
 - `POST /session/<id>/message` with `{"parts": [{"type": "text", "text": "..."}]}` sends a message and waits; the reply's text is in the returned `parts` where `type` is `text`.
 - `GET /event` is a server-sent event stream if you need live updates.
-These sessions show in cl0udly's chat list like any other, so the user can read and continue them.
+These sessions show in WideCode's chat list like any other, so the user can read and continue them.
 
 Do not start the program yourself: write the folder, then tell the user to open Settings → Integrations, fill in the settings and press Start.
 """.trimIndent().replace("INTEGRATIONS_PATH", "~/.config/opencode/integrations")

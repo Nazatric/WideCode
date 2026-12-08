@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Баннер к cl0udly 0.0.2 beta-3 для Telegram-канала: 1600×900, бумажный лист как у w0y beta-5.
+"""Баннер к WideCode 0.0.2 beta-3 для Telegram-канала: 1600×900, бумажный лист как у w0y beta-5.
 
-Лист, шрифт и штрихи берутся из texfi-w0y/tools/paper/make_paper.py. Слева облачко cl0udly от руки
+Лист, шрифт и штрихи берутся из texfi-w0y/tools/paper/make_paper.py. Слева облачко WideCode от руки
 (тот же силуэт, что у маскота: ступенька сверху, два глаза-черты), справа жук, перечёркнутый синим.
 
     python3 tools/promo/render_banner_b7.py out.png
@@ -41,7 +41,7 @@ def bug(cx, cy, s):
 body, eyes = mascot(40, 115, 0.86)
 notes = [
     "— починили кучу багов и вылетов",
-    "— Reflect: твоё время с cl0udly",
+    "— Reflect: твоё время с WideCode",
     "— вкладки снизу, группы чатов, новое меню +",
     "— Git, свой сервер, профили, интеграции",
     "— всё настраивается в «Раскладке»",
@@ -49,7 +49,7 @@ notes = [
 items = [
     mp.Strokes(body, 0, 0, mp.INK, 6),
     mp.Strokes(eyes, 0, 0, mp.INK, 9),
-    mp.Text("cl0udly", 300, 180, 128, 0, 0, anchor="lm", rot=-2),
+    mp.Text("WideCode", 300, 180, 128, 0, 0, anchor="lm", rot=-2),
     mp.Text("beta-3", 130, 345, 92, 0, 0, color=mp.BLUE, anchor="lm", rot=-2),
     mp.Strokes(mp.line(130, 400, 420, 394, bow=4), 0, 0, mp.BLUE, 6),
 ]

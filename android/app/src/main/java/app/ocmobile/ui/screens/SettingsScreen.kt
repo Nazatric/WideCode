@@ -148,8 +148,7 @@ fun SettingsScreen(nav: Nav, onMenu: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             SettingsGroup {
                 SettingsRow("Interface", subtitle = app.ocmobile.ui.theme.Looks.of(prefs.edition).title, icon = Ic.Palette, onClick = { nav.push(Route.Edition) })
-                // the mascot tab: only in the cl0udly look
-                SettingsRow("cl0udly", subtitle = "Mascot, outfits and games", icon = Ic.Cloud, onClick = { nav.push(Route.MascotSettings) })
+                SettingsRow("Recovery", subtitle = "Fallback chain, cooldowns, and provider health", icon = Ic.Shield, onClick = { nav.push(Route.Recovery) })
                 ColorModeCards()
                 if (prefs.colorMode != "light") SettingsRow("AMOLED black", subtitle = "Pure black in the dark theme", icon = Ic.Moon, trailing = { OcSwitch(prefs.amoled) { prefs.amoled = it } })
                 SettingsRow(
@@ -248,7 +247,7 @@ fun CapabilitiesScreen(nav: Nav) {
                 SettingsRow("Mega search", subtitle = if (prefs.megaEnabled) "Beta · in the model menu" else "Beta · off", icon = Ic.Globe, onClick = { nav.push(Route.MegaSettings) })
                 SettingsRow("Skills", subtitle = "${app.ocmobile.data.Skills.local().size} skills · type / in a chat", icon = Ic.Scroll, onClick = { nav.push(Route.Skills) })
             }
-            // cl0udly: the empty space under the list gets a small cloud with a hint
+            // WideCode: the empty space under the list gets a small cloud with a hint
             if (Oc.look.id == "cloud") Column(Modifier.fillMaxWidth().padding(top = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 app.ocmobile.ui.components.MiniCloudIcon(56.dp)
                 Spacer(Modifier.height(14.dp))
@@ -341,7 +340,7 @@ fun AppearanceScreen(nav: Nav) {
                 })
                 SettingsRow("Paste theme", subtitle = "Apply a theme someone sent you", icon = Ic.Palette, onClick = {
                     val ok = app.ocmobile.data.ThemeShare.import(clip.getText()?.text.orEmpty())
-                    Graph.chats.toasts.tryEmit(if (ok) "Theme applied" else "The clipboard has no cl0udly theme")
+                    Graph.chats.toasts.tryEmit(if (ok) "Theme applied" else "The clipboard has no WideCode theme")
                 })
             }
         }

@@ -200,7 +200,7 @@ fun ServerScreen(nav: Nav) {
                     val lines = mutableStateListOf<String>(); tools = lines
                     scope.launch {
                         val code = Graph.runtime.installDevTools(compilers) { l -> scope.launch(Dispatchers.Main) { lines.add(l) } }
-                        lines.add(if (code == 0) "✓ Done" else "✗ Failed (exit $code)")
+                        lines.add(if (code == 0) "Done" else "Failed (exit $code)")
                         measure()
                     }
                 }
@@ -350,7 +350,7 @@ fun ProfileScreen(nav: Nav) {
 /** The project's own places on the web. */
 object Links {
     const val ALMOST = "https://almost-apps.vercel.app/en"
-    const val SITE = "$ALMOST/download/cl0udly"
+    const val SITE = "$ALMOST/download/WideCode"
     const val TELEGRAM = "https://t.me/almost_offi"
     const val SPONSOR = "https://t.me/AIWorldXD"
 }
@@ -365,16 +365,15 @@ fun AboutScreen(nav: Nav) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 32.dp)) {
             // who made it and where to follow it; a row without a link yet stays hidden
             SettingsGroup {
-                SettingsRow("cl0udly on the web", subtitle = "almost-apps.vercel.app", icon = Ic.Globe, onClick = { open(Links.SITE) })
+                SettingsRow("WideCode on the web", subtitle = "almost-apps.vercel.app", icon = Ic.Globe, onClick = { open(Links.SITE) })
                 SettingsRow("Made by almost", subtitle = "Other apps from the same hands", icon = Ic.Cloud, onClick = { open(Links.ALMOST) })
                 if (Links.TELEGRAM.isNotBlank()) SettingsRow("Telegram channel", subtitle = "almost_offi: news and test builds", icon = Ic.Chat, onClick = { open(Links.TELEGRAM) })
                 if (Links.SPONSOR.isNotBlank()) SettingsRow("Sponsor", subtitle = "AIWorldXD on Telegram", icon = Ic.Sparkle, onClick = { open(Links.SPONSOR) })
             }
             Spacer(Modifier.height(16.dp))
             SettingsGroup {
-                SettingsRow("cl0udly", subtitle = "v${BuildConfig.VERSION_NAME}", icon = Ic.Info)
-                SettingsRow("cl0udly", subtitle = Graph.prefs.petCount.let { "Petted $it ${if (it == "1") "time" else "times"}" }, icon = Ic.Cloud, chevron = true, onClick = { nav.push(app.ocmobile.ui.Route.MascotSettings) })
-                SettingsRow("Source on GitHub", subtitle = "mistqkw/cl0udly-mobile", icon = Ic.GitHub, onClick = { open("https://github.com/mistqkw/cl0udly-mobile") })
+                SettingsRow("WideCode", subtitle = "v${BuildConfig.VERSION_NAME}", icon = Ic.Info)
+                SettingsRow("Source on GitHub", subtitle = "Nazatric/WideCode", icon = Ic.GitHub, onClick = { open("https://github.com/Nazatric/WideCode") })
                 SettingsRow("OpenCode (in container)", subtitle = Graph.prefs.opencodeVersion.ifBlank { "not installed" }, icon = Ic.Terminal)
                 SettingsRow("OpenCode documentation", icon = Ic.External, onClick = { open("https://opencode.ai/docs") })
                 SettingsRow("OpenCode Go console", icon = Ic.External, onClick = { open("https://opencode.ai/console") })

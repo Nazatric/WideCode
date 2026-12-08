@@ -78,7 +78,7 @@ fun LookHome(id: String, code: Boolean, onPick: (String) -> Unit) {
 
 /**
  * Alternative Claude: a small coral mark over one serif line in the middle, nothing else, like the app.
- * The mark is cl0udly's own pixel cloud in coral, not Claude's logo.
+ * The mark is WideCode's own pixel cloud in coral, not Claude's logo.
  */
 @Composable
 private fun ClaudeHome(code: Boolean) {

@@ -137,7 +137,7 @@ object Oc {
 
     /** The current look (palettes, fonts, message style). */
     val look: Look @Composable @ReadOnlyComposable get() = Looks.of(Graph.prefs.edition)
-    /** cl0udly in the new design (paper and ink); false in cl0udly classic and in the other looks. */
+    /** WideCode in the new design (paper and ink); false in WideCode classic and in the other looks. */
     val almost: Boolean @Composable @ReadOnlyComposable get() = Graph.prefs.edition == "cloud" && Graph.prefs.cloudStyle != "classic"
     /** The Claude frame: every look except Terminal and Desktop. */
     val claudeLike: Boolean @Composable @ReadOnlyComposable get() = Looks.of(Graph.prefs.edition).frame == "claude"

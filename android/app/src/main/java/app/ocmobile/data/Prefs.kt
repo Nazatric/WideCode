@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.ocmobile.widecode.recovery.SecretStore
 import java.security.SecureRandom
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
@@ -12,6 +13,9 @@ import kotlin.reflect.KProperty
 /** App settings. Each field is Compose state stored in SharedPreferences. */
 class Prefs(ctx: Context) {
     private val sp: SharedPreferences = ctx.getSharedPreferences("oc", Context.MODE_PRIVATE)
+    private val appContext: Context = ctx.applicationContext
+    private val secrets: SecretStore by lazy { SecretStore(appContext) }
+    @Volatile private var cachedPassword: String? = null
 
     private fun str(key: String, def: String) = object : ReadWriteProperty<Any?, String> {
         var s by mutableStateOf(sp.getString(key, def) ?: def)
@@ -87,7 +91,7 @@ class Prefs(ctx: Context) {
     }
     var recentModels by str("recent_models", "")      // provider/model, comma-separated, most recent first
     var edition by str("edition", "cloud")           // claude | terminal | desktop
-    /** cl0udly's design: "new" (paper and ink, flat) or "classic" (night sky and pixel clouds). */
+    /** WideCode's design: "new" (paper and ink, flat) or "classic" (night sky and pixel clouds). */
     var cloudStyle by str("cloud_style", "new")
     var colorMode by str("color_mode", "system")      // system | light | dark
     /** Dark theme on pure black, for OLED screens. */
@@ -135,7 +139,7 @@ class Prefs(ctx: Context) {
     var limitWarned by str("limit_warned", "")       // the window already warned about, "5-hour@<reset>"
     var language by str("language", "system")         // system | en | ru: the app's own words
     var accessBannerHidden by bool("access_banner_hidden", false)  // dismissed the hint about background work and notifications
-    // the cl0udly mascot: the "cl0udly" tab in settings
+    // the WideCode mascot: the "WideCode" tab in settings
     var mascotOn by bool("mascot_on", true)
     var mascotHaptics by bool("mascot_haptics", true)
     var mascotSensors by bool("mascot_sensors", true)        // shake, tilt, upside down
@@ -144,7 +148,7 @@ class Prefs(ctx: Context) {
     var mascotMorning by bool("mascot_morning", true)
     var mascotSeasonal by bool("mascot_seasonal", true)      // snow, leaves, confetti, sneezes
     var mascotOutfit by str("mascot_outfit", "auto")        // auto, off or a holiday name
-    var mascotPersona by bool("mascot_persona", true)       // the agent introduces itself as the cl0udly cloud
+    var mascotPersona by bool("mascot_persona", true)       // the agent introduces itself as the WideCode cloud
     var petCount by str("pet_count", "0")             // how many times the mascot was petted
     var lastMorning by str("last_morning", "")         // the day the mascot already did its morning stretch
     var pongLevel by str("pong_level", "normal")       // easy, normal, hard: how quick the mascot is at ping-pong
@@ -156,7 +160,7 @@ class Prefs(ctx: Context) {
     var teamFileLast by str("team_file_last", "")      // the team file as the app last wrote it
     var teamMax by str("team_max", "3")                 // auto: the most helpers allowed
     var teamAlways by str("team_always", "")            // provider/model per line: helpers that never ask first
-    var brainStyle by bool("brain_style", true)         // brief replies, every step checked (cl0udly-brain plugin)
+    var brainStyle by bool("brain_style", true)         // brief replies, every step checked (WideCode-brain plugin)
     var brainPrune by str("brain_prune", "8000")       // tool output cut to head and tail above this many characters; 0 keeps it
     var updateAuto by bool("update_auto", true)          // check GitHub releases on launch
     var autoResume by bool("auto_resume", false)          // a task cut off by a stopped server continues by itself
@@ -247,15 +251,33 @@ class Prefs(ctx: Context) {
     var limitMonth by dbl("limit_month", 60.0)
     var limitProviders by str("limit_providers", "opencode-go")
 
+    /**
+     * The engine password (`OPENCODE_PASSWORD`).
+     *
+     * Lives in the Android Keystore through [SecretStore], never in plaintext. An install that predates the Keystore
+     * store has its old value migrated on first read, so rotating the storage does not break a running setup. Only if
+     * the Keystore itself is unusable does it fall back to the legacy preferences key.
+     */
     val serverPassword: String
         get() {
-            var p = sp.getString("server_password", null)
-            if (p == null) {
-                val chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-                val r = SecureRandom()
-                p = (1..32).map { chars[r.nextInt(chars.length)] }.joinToString("")
-                sp.edit().putString("server_password", p).apply()
+            cachedPassword?.let { return it }
+            secrets.get(SecretStore.ENGINE_PASSWORD)?.let { cachedPassword = it; return it }
+            val legacy = sp.getString("server_password", null)
+            if (legacy != null) {
+                if (secrets.put(SecretStore.ENGINE_PASSWORD, legacy)) sp.edit().remove("server_password").apply()
+                cachedPassword = legacy
+                return legacy
             }
+            val fresh = secrets.generatePassword()
+            if (secrets.put(SecretStore.ENGINE_PASSWORD, fresh)) {
+                cachedPassword = fresh
+                return fresh
+            }
+            val chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+            val r = SecureRandom()
+            val p = (1..32).map { chars[r.nextInt(chars.length)] }.joinToString("")
+            sp.edit().putString("server_password", p).apply()
+            cachedPassword = p
             return p
         }
 

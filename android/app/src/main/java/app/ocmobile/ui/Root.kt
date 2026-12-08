@@ -119,7 +119,7 @@ fun OcRoot() {
         }
     }
     val rt by Graph.runtime.state.collectAsState()
-    // where the finger last went down: cl0udly's windows open right there
+    // where the finger last went down: WideCode's windows open right there
     // before the first Mega search the whole app shakes once, then the risk notice opens
     val shakeX = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(app.ocmobile.data.MegaSearch.shake) {
@@ -312,7 +312,7 @@ private fun Shell(rt: RuntimeState) {
                               (slideOutHorizontally(tween(210)) { -it / 4 } + fadeOut(tween(160, delayMillis = 50)))
                           nav.direction < 0 -> (slideInHorizontally(tween(200, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) { -it / 4 } + fadeIn(tween(150))) togetherWith
                               (slideOutHorizontally(tween(200)) { it / 5 } + fadeOut(tween(110)))
-                          // the new cl0udly design: from the side menu the screen just rises 12dp as it shows, nothing scales
+                          // the new WideCode design: from the side menu the screen just rises 12dp as it shows, nothing scales
                           almost -> (fadeIn(tween(150)) + androidx.compose.animation.slideInVertically(tween(150, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) { rise }) togetherWith
                               fadeOut(tween(100))
                           // from the side menu (chat → settings and back): the new screen rises a little out of
@@ -431,15 +431,14 @@ private fun RouteContent(r: Route, nav: Nav, open: () -> Unit) {
         Route.Backup -> app.ocmobile.ui.screens.BackupScreen(nav)
         Route.Team -> app.ocmobile.ui.screens.TeamScreen(nav)
         Route.Integrations -> app.ocmobile.ui.screens.IntegrationsScreen(nav)
-        Route.Mascot -> app.ocmobile.ui.screens.MascotRoom(nav)
-        Route.MascotSettings -> app.ocmobile.ui.screens.MascotSettings(nav)
         Route.MegaSettings -> app.ocmobile.ui.mega.MegaSettingsScreen(nav)
         Route.Reflect -> app.ocmobile.ui.screens.ReflectScreen(nav, open)
+        Route.Recovery -> app.ocmobile.widecode.ui.RecoveryScreen({ nav.pop() })
         Route.Layout -> app.ocmobile.ui.screens.LayoutScreen(nav)
         is Route.Preview -> app.ocmobile.ui.screens.PreviewScreen(r.url, r.sessionId, nav)
     }}
 
-/** A QR code or a cl0udly://connect link: ask whether to connect, then connect. */
+/** A QR code or a WideCode://connect link: ask whether to connect, then connect. */
 @Composable
 private fun ConnectPrompt(nav: Nav) {
     val c = Oc.c

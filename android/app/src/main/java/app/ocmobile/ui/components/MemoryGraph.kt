@@ -43,7 +43,7 @@ import kotlin.math.sqrt
  * facts that share a rare word (or a [[link]]) are joined across districts, shown when one of them is lit.
  * A small force simulation keeps facts inside their district and apart from each other, and moves things
  * when you drag a node (a dragged shelf takes its district along). A fact saved since the last look rings once.
- * The same file is used by cl0udly on the phone and on the computer.
+ * The same file is used by WideCode on the phone and on the computer.
  */
 
 class MemNode(val id: String, val label: String, val kind: Int, val file: File?) {

@@ -27,6 +27,8 @@ junit = { module = "junit:junit", version.ref = "junit" }
 gms-code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version = "16.1.0" }
 # Play services pull in fragment 1.0.0, too old for registerForActivityResult (lint error in release builds)
 androidx-fragment = { module = "androidx.fragment:fragment", version = "1.8.9" }
+# recovery: wake the local engine when the network comes back (RecoveryWakeWorker)
+androidx-work = { module = "androidx.work:work-runtime-ktx", version = "2.10.5" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -26,7 +26,7 @@ object CustomProviders {
 
     const val POLLINATIONS_KEY_ID = "pollinations-key"
     const val POLLINATIONS_BASE = "https://gen.pollinations.ai/v1"
-    private const val MARK = "cl0udly-custom"
+    private const val MARK = "WideCode-custom"
 
     class Model(val id: String, val name: String)
 

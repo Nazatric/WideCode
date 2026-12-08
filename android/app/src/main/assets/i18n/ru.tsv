@@ -2,7 +2,7 @@
 5 hours	5 часов
 7 days	7 дней
 About	О приложении
-About cl0udly	О cl0udly
+About WideCode	О WideCode
 Access	Доступ
 Account	Аккаунт
 Achievement unlocked:	Достижение получено:
@@ -80,7 +80,7 @@ Charging	Зарядка
 Charging and low battery	Зарядка и низкий заряд
 Chat	Чат
 Chats	Чаты
-Chat with cl0udly and play ping-pong	Поболтать с cl0udly и сыграть в пинг-понг
+Chat with WideCode and play ping-pong	Поболтать с WideCode и сыграть в пинг-понг
 Checking for updates…	Проверяю обновления…
 Classic	Классика
 Clear all memory	Стереть всю память
@@ -218,7 +218,7 @@ Interrupted	Прервано
 Interrupted: 	Прервано: 
 I promise I'm not a ghost.	Честно, я не привидение.
 I see dead code.	Я вижу мёртвый код.
-It's a-me, cl0udly.	Это я, cl0udly.
+It's a-me, WideCode.	Это я, WideCode.
 It's dangerous to code alone.	Кодить в одиночку опасно.
 It's just a refactor.	Это всего лишь рефакторинг.
 It's not a bug, it's a weather event.	Это не баг, это погодное явление.
@@ -293,7 +293,7 @@ Narrow	Узко
 Neutral grey, like the desktop app on this PC	Нейтральный серый, как приложение на этом ПК
 New	Новый
 New chat	Новый чат
-New games with the cloud in Settings → cl0udly	Новые игры с облачком в Настройки → cl0udly
+New games with the cloud in Settings → WideCode	Новые игры с облачком в Настройки → WideCode
 New line	Новая строка
 New task	Новая задача
 Next	Далее
@@ -343,7 +343,7 @@ Open in default browser	Открыть в браузере по умолчани
 Open links in built-in browser	Открывать ссылки во встроенном браузере
 Open links in the built-in browser	Открывать ссылки во встроенном браузере
 Opens Changes when a session edits files.	Открывает «Изменения», когда сессия правит файлы.
-Opens cl0udly when you log in.	Открывает cl0udly при входе в систему.
+Opens WideCode when you log in.	Открывает WideCode при входе в систему.
 Open the folder	Открыть папку
 Outfit	Наряд
 Outfits	Наряды
@@ -495,7 +495,7 @@ Text size	Размер текста
 That's nice.	Приятно.
 That tickles!	Щекотно!
 The agent runs in a Linux container (Ubuntu via proot) right on your device — no computer needed. 	Агент работает в Linux-контейнере (Ubuntu через proot) прямо на устройстве — компьютер не нужен. 
-The assistant is cl0udly	Ассистент — cl0udly
+The assistant is WideCode	Ассистент — WideCode
 The cloud is fine.	С облачком всё в порядке.
 The cloud is just someone else's phone.	Облако — это просто чужой телефон.
 The floor is lava.	Пол — это лава.
@@ -560,8 +560,8 @@ What are we building today?	Что строим сегодня?
 What are we making?	Что делаем?
 What it remembers	Что помнит
 What shall we write today?	Что напишем сегодня?
-What should cl0udly call you?	Как cl0udly к вам обращаться?
-What should cl0udly know about you?	Что cl0udly стоит знать о вас?
+What should WideCode call you?	Как WideCode к вам обращаться?
+What should WideCode know about you?	Что WideCode стоит знать о вас?
 What's new	Что нового
 What's the case?	Что случилось?
 What's the plan?	Какой план?
@@ -589,7 +589,7 @@ Yes, delete all notes	Да, удалить все заметки
 You	Вы
 You came to visit!	Ты пришёл в гости!
 You found me! Faster now.	Нашёл! Теперь быстрее.
-Your cl0udly	Ваш cl0udly
+Your WideCode	Ваш WideCode
 your computer	ваш компьютер
 You're up to date	У вас последняя версия
 Your name	Ваше имя
@@ -608,7 +608,7 @@ Nothing has happened in this chat yet.	В этом чате пока ничег�
 Attached files	Прикреплены файлы
 Thinking	Думает
 now	сейчас
-Talk with cl0udly	Поговорить с cl0udly
+Talk with WideCode	Поговорить с WideCode
 Listening…	Слушаю…
 Thinking…	Думаю…
 Tap to interrupt	Нажми, чтобы перебить
@@ -623,7 +623,7 @@ Go back to the previous version	Вернуть прошлую версию
 Go back	Вернуть
 No previous version yet	Прошлой версии пока нет
 the models did not load	модели не загрузились
-the cl0udly plugin did not load	плагин cl0udly не загрузился
+the WideCode plugin did not load	плагин WideCode не загрузился
 no opencode binary in the archive	в архиве нет opencode
 it did not start	она не запустилась
 Remember this?	Запомнить это?
@@ -779,22 +779,22 @@ Interface, colors, fonts and spacing, to send or to keep.	Оформление, 
 Apply a theme someone sent you	Применить тему, которую прислали
 Theme applied	Тема применена
 Theme copied	Тема скопирована
-The clipboard has no cl0udly theme	В буфере обмена нет темы cl0udly
+The clipboard has no WideCode theme	В буфере обмена нет темы WideCode
 Paste	Вставить
 Reflect	Итоги
 Past week	Последняя неделя
 Past month	Последний месяц
 Past year	Последний год
 No chats in this time yet. Come back after a few.	За это время чатов ещё нет. Загляните, когда наберётся несколько.
-Your time with cl0udly	Ваше время с cl0udly
+Your time with WideCode	Ваше время с WideCode
 Most active day	Самый активный день
 Peak hour	Пиковый час
-Days with cl0udly	Дней с cl0udly
+Days with WideCode	Дней с WideCode
 Longest streak	Самая длинная серия
 Chats per day	Чатов в день
 What about	О чём
 Folders	Папки
-cl0udly can put this into words: it starts a chat with these numbers and your chat names.	cl0udly может описать это словами: откроется чат с этими цифрами и названиями ваших чатов.
+WideCode can put this into words: it starts a chat with these numbers and your chat names.	WideCode может описать это словами: откроется чат с этими цифрами и названиями ваших чатов.
 Write my summary	Подвести итоги
 Starting…	Запускаю…
 Couldn't start the chat	Не удалось начать чат
@@ -853,7 +853,7 @@ Wrap long lines	Переносить длинные строки
 Yesterday	Вчера
 Earlier	Раньше
 Major bug fix: error 413 with Pollinations, crashes, the input hiding a draft	Большая починка: ошибка 413 с Pollinations, вылеты, поле ввода прятало черновик
-Reflect: your time with cl0udly over a week, a month or a year	Reflect: твоё время с cl0udly за неделю, месяц или год
+Reflect: your time with WideCode over a week, a month or a year	Reflect: твоё время с WideCode за неделю, месяц или год
 Tabs at the bottom, chats grouped by day, state or folder, a small + menu	Вкладки снизу, чаты по дням, состоянию или папкам, маленькое меню +
 A Files button under a reply; folder and branch above the input in code chats	Кнопка «Файлы» под ответом; папка и ветка над полем в чатах с кодом
 Hold the mic to dictate; code wrap, + and − in changes, text size	Удерживай микрофон, чтобы диктовать; перенос строк в коде, + и − в правках, размер текста
@@ -896,8 +896,8 @@ Split replies into sections	Делить ответы на разделы
 Drawing a chart…	Рисую график…
 Drawing a picture…	Рисую картинку…
 Something else	Другое
-cl0udly has a new look	У cl0udly новый вид
-cl0udly is updated	cl0udly обновился
+WideCode has a new look	У WideCode новый вид
+WideCode is updated	WideCode обновился
 Calm paper colors, bigger menus, smoother chat. Made in the almost style.	Спокойные бумажные цвета, крупнее меню, плавнее чат. В стиле almost.
 Here is what changed in this version.	Вот что изменилось в этой версии.
 Got it	Понятно
@@ -966,7 +966,7 @@ Best ping-pong rally	Лучший розыгрыш в пинг-понге
 Beta · in the model menu	Бета · в меню модели
 Beta · off	Бета · выкл
 Beta · searches the web for a long time	Бета · долго ищет в сети
-Bots and bridges: a Telegram or Discord bot that answers with your agent, a webhook, anything. Their chats show in the chat list with the history. Ask cl0udly to \"make a Telegram bot integration\" and it appears here.	Боты и мосты: бот Telegram или Discord, который отвечает с помощью твоего агента, вебхук, что угодно. Их чаты отображаются в списке чатов с историей. Попроси cl0udly "сделай интеграцию с Telegram-ботом", и она появится здесь.
+Bots and bridges: a Telegram or Discord bot that answers with your agent, a webhook, anything. Their chats show in the chat list with the history. Ask WideCode to \"make a Telegram bot integration\" and it appears here.	Боты и мосты: бот Telegram или Discord, который отвечает с помощью твоего агента, вебхук, что угодно. Их чаты отображаются в списке чатов с историей. Попроси WideCode "сделай интеграцию с Telegram-ботом", и она появится здесь.
 Brackets balanced. Go.	Скобки сбалансированы. Поехали.
 Build · pickle	Сборка · pickle
 Built in	Встроенный
@@ -1078,7 +1078,7 @@ Files that OpenCode creates in your sessions will show up here.	Файлы, ко
 Find and fix a bug in my project	Найди и исправь баг в моём проекте
 Find it in the OpenCode console under API Keys. It starts with “sk-”.	Найди его в консоли OpenCode в разделе API Keys. Он начинается с “sk-”.
 Finish in your browser	Заверши в браузере
-First rule of cl0udly:	Первое правило cl0udly:
+First rule of WideCode:	Первое правило WideCode:
 Fit more on the screen	Больше на экране
 Fixed: the \"OK\" error and the used-up free limit with GitHub Copilot, broken replies from GPT-OSS	Исправлено: ошибка \"OK\" и исчерпанный бесплатный лимит с GitHub Copilot, сломанные ответы от GPT-OSS
 Folder name	Название папки
@@ -1120,7 +1120,7 @@ Haptic feedback	Тактильный отклик
 Hats, snow and confetti on the right days	Шляпы, снег и конфетти в нужные дни
 Have you tried turning it off	Пробовал выключить?
 Help me choose between two options	Помоги выбрать из двух вариантов
-Hi! I'm cl0udly.	Привет! Я cl0udly.
+Hi! I'm WideCode.	Привет! Я WideCode.
 Hi! This is how I'll read replies aloud.	Привет! Так я буду читать ответы вслух.
 Hi, I'm OpenCode	Привет, я OpenCode
 Higher effort means more thorough responses, but takes longer and uses your limits faster.	Больше усилий: ответы подробнее, но дольше и быстрее тратятся лимиты.
@@ -1293,7 +1293,7 @@ Pictures/OpenCode	Картинки/OpenCode
 Pinned on top	Закреплено сверху
 Plan mode	Режим плана
 Plan my week from a messy list	Распланируй мою неделю из беспорядочного списка
-Play with cl0udly while you wait ›	Поиграй с cl0udly, пока ждёшь ›
+Play with WideCode while you wait ›	Поиграй с WideCode, пока ждёшь ›
 Pollinations no longer works without a key. Pick another model.	Pollinations больше не работает без ключа. Выбери другую модель.
 Português (Brasil)	Португальский (Бразилия)
 Progress on lock screen	Прогресс на экране блокировки
@@ -1418,7 +1418,7 @@ Tell it something	Скажи ему что-нибудь
 Temperature 0–2 (empty: the model's default)	Температура 0–2 (пусто: значение модели по умолчанию)
 That didn't work	Не сработало
 That doesn't look like an OpenCode key.	Это не похоже на ключ OpenCode.
-That's not a cl0udly connection code	Это не код подключения cl0udly
+That's not a WideCode connection code	Это не код подключения WideCode
 The app can't show this kind of file.	Приложение не может показать такой файл.
 The app speaks Russian and English: pick it in Settings → Language	Приложение говорит по-русски и по-английски: выбери язык в Настройки → Язык
 The archive is too big	Архив слишком большой
@@ -1550,8 +1550,8 @@ browsing the web	просмотр сайтов
 by almost	почти на
 can make mistakes. Check important changes.	может ошибаться. Проверяй важные изменения.
 chat model	чат-модель
-cl0udly classic	cl0udly classic
-cl0udly on the home screen	cl0udly на главном экране
+WideCode classic	WideCode classic
+WideCode on the home screen	WideCode на главном экране
 code omitted.	код опущен.
 d MMM	d MMM
 didn't accept the sign-in	не принял вход
@@ -1615,7 +1615,7 @@ with a pull request.	с пул-реквестом.
 worries not found.	забот не найдено.
 you always talk about your task.	ты всегда говоришь о своей задаче.
 Only when you say "remember…"	Только когда скажешь «запомни…»
-Bots and bridges: a Telegram or Discord bot that answers with your agent, a webhook, anything. Their chats show in the chat list with the history. Ask cl0udly to "make a Telegram bot integration" and it appears here.	Боты и мосты: бот в Telegram или Discord, который отвечает твоим агентом, вебхук, что угодно. Их чаты видны в списке чатов с историей. Попроси cl0udly «сделай интеграцию с ботом Telegram», и она появится здесь.
+Bots and bridges: a Telegram or Discord bot that answers with your agent, a webhook, anything. Their chats show in the chat list with the history. Ask WideCode to "make a Telegram bot integration" and it appears here.	Боты и мосты: бот в Telegram или Discord, который отвечает твоим агентом, вебхук, что угодно. Их чаты видны в списке чатов с историей. Попроси WideCode «сделай интеграцию с ботом Telegram», и она появится здесь.
 friend	друг
 Hi, {name}.	Привет, {name}.
 Hey, {name}.	Эй, {name}.
@@ -1763,13 +1763,13 @@ OpenCode keeps trying by itself. Stop it to send your next message with another 
 GitHub limits how often a network can check. Try again in an hour.	GitHub ограничивает, как часто одна сеть может проверять. Попробуй через час.
 GitHub is having trouble right now. Try again later.	У GitHub сейчас проблемы. Попробуй позже.
 No connection to GitHub. Check the internet and try again.	Нет связи с GitHub. Проверь интернет и попробуй снова.
-cl0udly on the web	cl0udly в интернете
+WideCode on the web	WideCode в интернете
 Made by almost	Сделано almost
 Other apps from the same hands	Другие приложения тех же рук
 Telegram channel	Telegram-канал
 News, test builds and the chat	Новости, тестовые сборки и чат
 Support the project	Поддержать проект
-Help keep cl0udly going	Помоги cl0udly развиваться
+Help keep WideCode going	Помоги WideCode развиваться
 Sponsor	Спонсор
 AIWorldXD on Telegram	AIWorldXD в Telegram
 almost_offi: news and test builds	almost_offi: новости и тестовые сборки

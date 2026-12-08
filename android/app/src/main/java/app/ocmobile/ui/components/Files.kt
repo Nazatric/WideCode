@@ -72,7 +72,7 @@ object OutFiles {
     const val OUTBOX = "/root/outbox"
     private val linkRe = Regex("""\]\((/[^)\s]+)\)""")
     private val tickRe = Regex("""`(/[^`\s]+)`""")
-    private val lineRe = Regex("""(?m)^\s*(?:📎\s*)?(/[^\s`*]+)\s*$""")
+    private val lineRe = Regex("""(?m)^\s*(/[^\s`*]+)\s*$""")
 
     /** Absolute paths from the text that point to existing files in the environment. */
     fun find(text: String): List<File> {

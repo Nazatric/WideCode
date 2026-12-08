@@ -182,7 +182,7 @@ The user talks to you from a phone app. It cannot see your terminal or your disk
 
     /** All shelves as a zip in the cache, for sharing or saving. */
     fun exportZip(ctx: android.content.Context): File =
-        File(ctx.cacheDir, "cl0udly-memory-${java.time.LocalDate.now()}.zip").also { f -> f.outputStream().use { MemoryIO.zip(dir(), it) } }
+        File(ctx.cacheDir, "WideCode-memory-${java.time.LocalDate.now()}.zip").also { f -> f.outputStream().use { MemoryIO.zip(dir(), it) } }
 
     /** The user's rules: AGENTS.md without the memory service block (the app maintains that). */
     fun userRules(): String {

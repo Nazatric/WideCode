@@ -165,7 +165,7 @@ private fun DrawerHeader(go: (Route) -> Unit) {
             Avatar(44.dp) { go(Route.Profile) }
             Spacer(Modifier.width(14.dp))
             Txt(Graph.prefs.userName.ifBlank { "OpenCode" }, Modifier.weight(1f), size = 19.sp, weight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1)
-            // cl0udly: settings at the top, new chat at the bottom by the search
+            // WideCode: settings at the top, new chat at the bottom by the search
             if (Oc.look.id == "cloud") app.ocmobile.ui.components.KimiCircleBtn(Ic.Sliders, { go(Route.Settings) }, size = 48.dp)
             else app.ocmobile.ui.components.KimiCircleBtn(Ic.Edit, { go(Route.Home) }, size = 48.dp)
         }
@@ -202,7 +202,7 @@ private fun SessionRow(s: Session, status: String?, nav: Nav, close: () -> Unit)
     ) {
         SessionActionsMenu(s, actions) { actions = false }
         if (Oc.look.id == "cloud" && Graph.prefs.drawerChatIcons) {
-            // cl0udly: icon by chat type
+            // WideCode: icon by chat type
             Ico(
                 when (app.ocmobile.data.ChatKind.of(s)) {
                     app.ocmobile.data.ChatKind.Code -> Ic.Code

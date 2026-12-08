@@ -8,10 +8,10 @@ import kotlinx.serialization.json.put
 
 /**
  * A look you can pass on: the interface, dark mode, AMOLED, accent, reply font, spacing and density as a
- * short text ("cl0udly-theme:{…}") to copy and paste. The chat picture stays on the device. Same on both apps.
+ * short text ("WideCode-theme:{…}") to copy and paste. The chat picture stays on the device. Same on both apps.
  */
 object ThemeShare {
-    private const val PREFIX = "cl0udly-theme:"
+    private const val PREFIX = "WideCode-theme:"
 
     fun export(): String {
         val p = Graph.prefs

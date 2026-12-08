@@ -178,7 +178,7 @@ class OcUpdater(private val rt: RuntimeController, private val scope: CoroutineS
             val providers = runCatching { Json.parseToJsonElement(get("/config/providers")!!).jsonObject["providers"]!!.jsonArray }.getOrNull()
             if (providers == null || providers.none { (it.jsonObject["models"] as? JsonObject)?.isNotEmpty() == true }) return "the models did not load"
             val plugins = runCatching { Json.parseToJsonElement(get("/config")!!).jsonObject["plugin"]!!.jsonArray.map { (it as JsonPrimitive).content } }.getOrNull()
-            if (plugins == null || plugins.none { "cl0udly-brain" in it }) return "the cl0udly plugin did not load"
+            if (plugins == null || plugins.none { "WideCode-brain" in it }) return "the WideCode plugin did not load"
             return null
         } finally {
             p.destroy(); if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly()

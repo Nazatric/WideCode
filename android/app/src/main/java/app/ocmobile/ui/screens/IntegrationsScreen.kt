@@ -46,7 +46,7 @@ fun IntegrationsScreen(nav: Nav) {
         TopBar("Integrations", left = { IconBtn(Ic.Back, { nav.pop() }) })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 32.dp)) {
             Txt(
-                "Bots and bridges: a Telegram or Discord bot that answers with your agent, a webhook, anything. Their chats show in the chat list with the history. Ask cl0udly to \"make a Telegram bot integration\" and it appears here.",
+                "Bots and bridges: a Telegram or Discord bot that answers with your agent, a webhook, anything. Their chats show in the chat list with the history. Ask WideCode to \"make a Telegram bot integration\" and it appears here.",
                 size = 15.sp, color = c.textDim, lineHeight = 21.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
             if (list.isEmpty()) Txt("None yet. They live in ~/.config/opencode/integrations inside the environment.", size = 14.sp, color = c.textDim, modifier = Modifier.padding(20.dp))

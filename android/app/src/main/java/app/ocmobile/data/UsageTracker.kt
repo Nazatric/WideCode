@@ -114,7 +114,7 @@ class UsageTracker(
                 val key = (OcJson.parseToJsonElement(Graph.paths.host("/root/.local/share/opencode/auth.json").readText()) as JsonObject)
                     .obj("opencode-go")?.str("key")?.takeIf { it.isNotBlank() } ?: return@runCatching
                 val req = okhttp3.Request.Builder().url("https://opencode.ai/zen/go/v1/usage")
-                    .header("Authorization", "Bearer $key").header("User-Agent", "cl0udly").build()
+                    .header("Authorization", "Bearer $key").header("User-Agent", "WideCode").build()
                 val body = api.http.newCall(req).execute().use { if (it.isSuccessful) it.body?.string() else null } ?: return@runCatching
                 val u = (OcJson.parseToJsonElement(body) as JsonObject).obj("usage") ?: return@runCatching
                 fun w(k: String) = u.obj(k)?.let { o -> (o.dbl("percent") ?: return@let null) to o.str("resetsAt")?.let { t -> runCatching { java.time.Instant.parse(t).toEpochMilli() }.getOrNull() } }

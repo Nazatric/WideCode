@@ -28,7 +28,7 @@ fun Mark(word: String, size: TextUnit, modifier: Modifier = Modifier, ink: Color
 }
 
 @Composable
-fun CloudMark(size: TextUnit, modifier: Modifier = Modifier) = Mark("cl0udly", size, modifier)
+fun CloudMark(size: TextUnit, modifier: Modifier = Modifier) = Mark("WideCode", size, modifier)
 
 @Composable
 fun AlmostMark(size: TextUnit, modifier: Modifier = Modifier, ink: Color = Oc.c.text) = Mark("almost", size, modifier, ink)

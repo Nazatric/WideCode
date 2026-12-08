@@ -266,7 +266,7 @@ private fun AddDeviceSheet(onDismiss: () -> Unit) {
                         com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(ctx, opts).startScan()
                             .addOnSuccessListener { b ->
                                 if (app.ocmobile.data.ConnectLink.offer(b.rawValue.orEmpty())) onDismiss()
-                                else error = "That's not a cl0udly connection code"
+                                else error = "That's not a WideCode connection code"
                             }
                             .addOnFailureListener { error = "The scanner isn't available. Point your camera app at the code instead." }
                     }.onFailure { error = "The scanner isn't available. Point your camera app at the code instead." }
@@ -305,4 +305,4 @@ private fun AddDeviceSheet(onDismiss: () -> Unit) {
 }
 
 /** Command for the computer: starts OpenCode with a password and shows a QR code for the phone. */
-private const val QR_COMMAND = "curl -fsSL https://raw.githubusercontent.com/mistqkw/cl0udly-mobile/main/tools/connect-qr.sh | sh"
+private const val QR_COMMAND = "curl -fsSL https://raw.githubusercontent.com/Nazatric/WideCode/main/android/tools/connect-qr.sh | sh"

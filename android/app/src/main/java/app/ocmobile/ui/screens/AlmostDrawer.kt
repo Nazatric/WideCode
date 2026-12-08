@@ -58,7 +58,7 @@ import app.ocmobile.ui.theme.Oc
 import app.ocmobile.ui.theme.rememberMotionEnabled
 
 /**
- * The side menu in cl0udly's new design: the cl0udly mark on top, sections as plain lines, a hairline,
+ * The side menu in WideCode's new design: the WideCode mark on top, sections as plain lines, a hairline,
  * then the chats; search and a new chat button sit at the bottom. When the menu opens, its rows rise
  * into place one after another (20 ms apart, 150 ms each).
  */

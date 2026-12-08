@@ -187,8 +187,8 @@ fun ComposerHost(
     // in Messenger/Hairline/Cards/Notebook the send button is colored too; in ChatGPT/Kimi it's white, like the originals
     val readyCol = if (Oc.look.compact) null else sendCol
     var focused by remember { mutableStateOf(false) }
-    // cl0udly: a hairline that darkens a little while you type, no glow
-    // cl0udly: the keyboard going away (back, swipe) ends typing, so a short draft folds back into one line
+    // WideCode: a hairline that darkens a little while you type, no glow
+    // WideCode: the keyboard going away (back, swipe) ends typing, so a short draft folds back into one line
     if (look == "cloud") {
         val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
         val imeUp = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
@@ -208,7 +208,7 @@ fun ComposerHost(
 
     Column(modifier) {
     SlashMenu(state, nav)
-    // skills and commands in the text in the accent color (dim blue in cl0udly)
+    // skills and commands in the text in the accent color (dim blue in WideCode)
     val known by Graph.catalog.commands.collectAsState()
     val names = remember(known) { known.map { it.name }.toSet() }
     val skillColors = remember(names, c.accent) { SkillHighlight(names, c.accent) }
@@ -232,7 +232,7 @@ fun ComposerHost(
             // winter: frost runs round the edge while the agent works
             .frostEdge(busy && !dashed && !Oc.terminal, if (compact) (if (look.kimiLike) 34.dp else 28.dp) else 30.dp),
     ) {
-        // the cl0udly input does not animate its size (typing would lag), so the strip does: on send it folds
+        // the WideCode input does not animate its size (typing would lag), so the strip does: on send it folds
         // away instead of snapping, and the chat behind does not jump by its height
         Box(Modifier.fillMaxWidth().then(if (look == "cloud") Modifier.animateContentSize(tween(140)) else Modifier)) {
             if (state.attachments.isNotEmpty()) {
@@ -395,7 +395,7 @@ fun ComposerHost(
     }
 
     // message price before sending
-    // cl0udly shows it inside the input, so the input doesn't jump up when typing starts
+    // WideCode shows it inside the input, so the input doesn't jump up when typing starts
     if (!dict.active && look != "cloud") CostHint(sessionId?.let { Graph.chats.chat(it) }, state.text, state.attachments.size)
     }
 
@@ -709,7 +709,7 @@ fun ModelSheet(start: String = "main", onTeam: (() -> Unit)? = null, onDismiss: 
 }
 
 /**
- * cl0udly input: one line while idle; on focus (or with text) it grows into a card:
+ * WideCode input: one line while idle; on focus (or with text) it grows into a card:
  * the text on top and the buttons under it. The same four elements move, so the field keeps focus and the keyboard stays.
  */
 @Composable
@@ -769,11 +769,11 @@ private fun CloudInput(
     }
 }
 
-/** The cl0udly input opening into the card and folding back: one timing for the shape and the field. */
+/** The WideCode input opening into the card and folding back: one timing for the shape and the field. */
 private const val MORPH_MS = 180
 
 /**
- * cl0udly's send button. Idle: an ink circle with the arrow. While the agent works it is a quiet circle with a
+ * WideCode's send button. Idle: an ink circle with the arrow. While the agent works it is a quiet circle with a
  * rounded square to stop; the work itself shows as the frost running round the input.
  */
 @Composable

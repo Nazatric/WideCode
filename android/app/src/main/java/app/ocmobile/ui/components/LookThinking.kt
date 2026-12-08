@@ -52,7 +52,7 @@ import kotlin.math.sin
 
 /*
  * "Agent is working": each look has its own character, not just its own color:
- * Terminal: the TUI spinner and seconds; ChatGPT: a pulsing dot; Kimi and cl0udly: the mascot thinks.
+ * Terminal: the TUI spinner and seconds; ChatGPT: a pulsing dot; Kimi and WideCode: the mascot thinks.
  */
 
 /** Indicator for the look; null means the look uses the shared one (Claude icons). */

@@ -1,0 +1,159 @@
+name: build-android
+
+# WideCode ships exactly two artifacts:
+#   1. `widecode-engine-linux-arm64` — the headless engine, run inside the app's on-device PRoot Ubuntu;
+#   2. the Android APK that contains it.
+# There is no desktop, Electron, or Tauri build anywhere in this repository, and no other binary target.
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "android/**"
+      - "engine/**"
+      - ".github/workflows/build-android.yml"
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "android/**"
+      - "engine/**"
+      - ".github/workflows/build-android.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: build-android-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: write
+
+env:
+  BUN_VERSION: "1.4.4"
+  GRADLE_VERSION: "9.8.0"
+  ENGINE_BINARY: widecode-engine-linux-arm64
+
+jobs:
+  engine:
+    name: engine / linux-arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: install
+        working-directory: engine
+        run: bun install --frozen-lockfile
+      - name: build the engine
+        working-directory: engine/packages/cli
+        env:
+          # One target only: the app runs the engine in an arm64 Linux userland.
+          OPENCODE_TARGET: linux-arm64
+        run: bun run script/build.ts --skip-web-ui
+      - name: verify the artifact is an aarch64 Linux executable
+        working-directory: engine/packages/cli
+        run: |
+          set -euo pipefail
+          built=dist/opencode-linux-arm64/bin/opencode
+          test -f "$built"
+          file "$built" | tee /tmp/file.txt
+          grep -Eiq "ELF 64-bit LSB.*(ARM aarch64|aarch64)" /tmp/file.txt
+          chmod +x "$built"
+      - name: name it and checksum it
+        working-directory: engine/packages/cli
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/$ENGINE_BINARY"
+          cp dist/opencode-linux-arm64/bin/opencode "$out"
+          chmod +x "$out"
+          sha256sum "$out" | awk '{print $1}' > "$RUNNER_TEMP/$ENGINE_BINARY.sha256"
+          echo "engine sha256: $(cat "$RUNNER_TEMP/$ENGINE_BINARY.sha256")"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-linux-arm64
+          path: |
+            ${{ runner.temp }}/${{ env.ENGINE_BINARY }}
+            ${{ runner.temp }}/${{ env.ENGINE_BINARY }}.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  apk:
+    name: android / unit tests + debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+      - name: unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
+      - name: upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-unit-tests
+          path: app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: assemble debug APK
+        run: gradle --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: widecode-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: release / APK + engine
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [engine, apk]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-linux-arm64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: widecode-debug-apk
+          path: dist
+      - name: assemble release assets
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          cd dist
+          apk=$(find . -name "*.apk" -print -quit)
+          test -n "$apk"
+          cp "$apk" "widecode-$tag.apk"
+          test -f "$ENGINE_BINARY"
+          test -f "$ENGINE_BINARY.sha256"
+          ls -l
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          notes="docs/releases/$tag.md"
+          if [ ! -f "$notes" ]; then
+            printf '# WideCode %s\n\nAndroid-only build. Requires arm64 Android 8.0 or newer.\n' "$tag" > "$notes"
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/*.apk "dist/$ENGINE_BINARY" "dist/$ENGINE_BINARY.sha256" --clobber
+          else
+            gh release create "$tag" dist/*.apk "dist/$ENGINE_BINARY" "dist/$ENGINE_BINARY.sha256" \
+              --title "WideCode ${tag#v}" --notes-file "$notes"
+          fi

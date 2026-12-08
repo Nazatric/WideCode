@@ -249,7 +249,7 @@ fun AssistantBlock(m: ChatMessage, last: Boolean, onImage: (String) -> Unit, onL
                 val files = remember(m.parts.size, info.time.completed) { changedFiles(m.parts) }
                 if (files.isNotEmpty()) ReplyFilesButton(files, Graph.chats.session(info.sessionID)?.directory)
             }
-            if (last) Txt((if (app.ocmobile.data.Persona.on) "cl0udly" else "OpenCode") + " can make mistakes. Check important changes.", size = 13.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
+            if (last) Txt((if (app.ocmobile.data.Persona.on) "WideCode" else "OpenCode") + " can make mistakes. Check important changes.", size = 13.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp))
         } }
     }
     Column(Modifier.fillMaxWidth()) {
@@ -861,7 +861,7 @@ private fun LimitCard(message: String, sessionId: String) {
 
 /**
  * "Remember this?": the agent heard something lasting about the user and offers it with the
- * `remember` tool (cl0udly-brain.js) instead of saving it on its own. Remember puts the fact on its
+ * `remember` tool (WideCode-brain.js) instead of saving it on its own. Remember puts the fact on its
  * shelf; the answer is kept per call, so the card stays answered. The computer has the same card.
  */
 @Composable

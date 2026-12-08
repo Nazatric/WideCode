@@ -163,7 +163,7 @@ fun FloatMenu(onDismiss: () -> Unit, items: List<FloatItem>, header: String? = n
 }
 
 /**
- * cl0udly's windows: instead of a sheet rising from the bottom, a card that opens right where you tapped,
+ * WideCode's windows: instead of a sheet rising from the bottom, a card that opens right where you tapped,
  * below the finger or above it, whichever side has room, as if it grew out of the screen. Too tall for
  * either side, it slides to fit and scrolls inside. Back and a tap outside close it.
  */

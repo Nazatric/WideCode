@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
 private val WEEKDAYS = mapOf(1 to "Sunday", 2 to "Monday", 3 to "Tuesday", 4 to "Wednesday", 5 to "Thursday", 6 to "Friday", 7 to "Saturday")
 private val PERIODS = listOf("week" to "Past week", "month" to "Past month", "year" to "Past year")
 
-/** Reflect: your time with cl0udly over a week, a month or a year, from the chat list on the phone. */
+/** Reflect: your time with WideCode over a week, a month or a year, from the chat list on the phone. */
 @Composable
 fun ReflectScreen(nav: Nav, onMenu: () -> Unit) {
     val c = Oc.c
@@ -73,7 +73,7 @@ fun ReflectScreen(nav: Nav, onMenu: () -> Unit) {
                 Txt("No chats in this time yet. Come back after a few.", Modifier.padding(24.dp), size = 16.sp, color = c.textDim)
                 return@Column
             }
-            SectionLabel("Your time with cl0udly")
+            SectionLabel("Your time with WideCode")
             Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Stat(s.topWeekday?.let { WEEKDAYS[it] } ?: "—", "Most active day", Modifier.weight(1f))
                 Stat(s.peakHour?.let { "%02d:00".format(it) } ?: "—", "Peak hour", Modifier.weight(1f))
@@ -81,7 +81,7 @@ fun ReflectScreen(nav: Nav, onMenu: () -> Unit) {
             }
             Spacer(Modifier.height(18.dp))
             Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Stat("${s.activeDays} / ${s.days}", "Days with cl0udly", Modifier.weight(1f))
+                Stat("${s.activeDays} / ${s.days}", "Days with WideCode", Modifier.weight(1f))
                 Stat("${s.longestStreak}", "Longest streak", Modifier.weight(1f))
                 Spacer(Modifier.weight(1f))
             }
@@ -102,7 +102,7 @@ fun ReflectScreen(nav: Nav, onMenu: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(28.dp))
-            Txt("cl0udly can put this into words: it starts a chat with these numbers and your chat names.", Modifier.padding(horizontal = 24.dp), size = 14.sp, color = c.textDim, lineHeight = 20.sp)
+            Txt("WideCode can put this into words: it starts a chat with these numbers and your chat names.", Modifier.padding(horizontal = 24.dp), size = 14.sp, color = c.textDim, lineHeight = 20.sp)
             Spacer(Modifier.height(12.dp))
             Box(Modifier.padding(horizontal = 20.dp)) {
                 Pill(if (asking) "Starting…" else "Write my summary", {

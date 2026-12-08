@@ -40,7 +40,7 @@ class Look(
 
 private fun v(res: Int, w: Int) = Font(res, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
 
-/** Red Hat Display Bold: the cl0udly and almost wordmarks in the new design, Latin only (OFL). */
+/** Red Hat Display Bold: the WideCode and almost wordmarks in the new design, Latin only (OFL). */
 val MarkFamily = FontFamily(Font(R.font.red_hat_display_bold, FontWeight.Bold))
 /** JetBrains Mono for code (OFL). */
 val JetBrainsMono = FontFamily(v(R.font.jetbrains_mono, 400), v(R.font.jetbrains_mono, 500), v(R.font.jetbrains_mono, 600), v(R.font.jetbrains_mono, 700))
@@ -84,21 +84,21 @@ object Looks {
         compact = true,
     )
 
-    // cl0udly, the new design (almost): warm paper and near-black ink, flat sheets with 1px lines, no
+    // WideCode, the new design (almost): warm paper and near-black ink, flat sheets with 1px lines, no
     // accent color of its own. The pixel cloud mascot stays as it is; everything around it is plain.
     val cloud = Look(
-        "cloud", "cl0udly", "Paper and ink, flat, the little cloud",
+        "cloud", "WideCode", "Paper and ink, flat, the little cloud",
         pal(true, 0xFF141413, 0xFF1D1C1A, 0xFF262522, 0xFFF0EEE6, 0xFFA3A199, 0xFF2D2C29, 0xFFF0EEE6, 0xFFD4D1C8, 0xFF262522, 0xFF1D1C1A, 0xFF2D2C29),
         pal(false, 0xFFF0EEE6, 0xFFFAF9F5, 0xFFE3DACC, 0xFF141413, 0xFF5E5D58, 0xFFD6D3C9, 0xFF141413, 0xFF3D3D3A, 0xFFE3DACC, 0xFFFAF9F5, 0xFFD6D3C9),
         compact = true,
     )
 
-    // cl0udly classic: the Kimi frame, a pixel cloud instead of the ball, a strip of pixel clouds on top.
+    // WideCode classic: the Kimi frame, a pixel cloud instead of the ball, a strip of pixel clouds on top.
     // The sky of a photo of dark clouds at night (cold blue-black) under neutral grey text, frames and
     // icons; the clouds' warm stone color is kept for the clouds alone. Same id as the new design: it's
     // the same look, picked with Graph.prefs.cloudStyle.
     val cloudClassic = Look(
-        "cloud", "cl0udly classic", "Night sky, pixel clouds, a little cloud mascot",
+        "cloud", "WideCode classic", "Night sky, pixel clouds, a little cloud mascot",
         pal(true, 0xFF04070C, 0xFF111317, 0xFF1B1C1F, 0xFFE6E8EB, 0xFF8B9199, 0xFF24272C, 0xFFC9CFD8, 0xFFC9CFD8, 0xFF1B1C20, 0xFF080B10, 0xFF1E2228),
         pal(false, 0xFFF7F8FA, 0xFFEEF0F3, 0xFFE4E7EB, 0xFF15171A, 0xFF5F656D, 0xFFDDE1E6, 0xFF3E4652, 0xFF3E4652, 0xFFE9ECF0, 0xFFEEF0F3, 0xFFDCE3EC),
         compact = true,
@@ -106,7 +106,7 @@ object Looks {
 
     val all = listOf(cloud, claude, terminal, desktop, chatgpt, kimi)
     fun of(id: String): Look = all.firstOrNull { it.id == id }?.let { if (it === cloud && classic) cloudClassic else it } ?: of("cloud")
-    /** cl0udly in its classic pixel design. */
+    /** WideCode in its classic pixel design. */
     val classic: Boolean get() = app.ocmobile.Graph.prefs.cloudStyle == "classic"
 }
 
@@ -117,7 +117,7 @@ val OcColors.claudeTop: Color get() = if (isDark) Color(0xFF0B0B0B) else Color(0
 val String.kimiLike: Boolean get() = this == "kimi" || this == "cloud"
 
 /**
- * Background of a regular screen (settings, menu, lists): dim clouds for cl0udly, the background color for the rest.
+ * Background of a regular screen (settings, menu, lists): dim clouds for WideCode, the background color for the rest.
  * [variant] is the screen name: each has its own cloud layout.
  */
 @androidx.compose.runtime.Composable
@@ -128,7 +128,7 @@ fun androidx.compose.ui.Modifier.screenBackdrop(variant: String): androidx.compo
 }
 
 /**
- * Background for the look: pixel clouds in cl0udly classic, the plain background color everywhere else.
+ * Background for the look: pixel clouds in WideCode classic, the plain background color everywhere else.
  */
 @androidx.compose.runtime.Composable
 fun androidx.compose.ui.Modifier.lookBackdrop(home: Boolean = false): androidx.compose.ui.Modifier {
@@ -150,7 +150,7 @@ fun androidx.compose.ui.Modifier.lookBackdrop(home: Boolean = false): androidx.c
             return this.background(c.bg).drawBehind { coverImage(img); drawRect(c.bg.copy(alpha = dim)) }
         }
     }
-    // cl0udly: on home and in chat the clouds are only at the top, the input area stays clean
+    // WideCode: on home and in chat the clouds are only at the top, the input area stays clean
     if (Oc.look.id == "cloud" && Looks.classic) return with(app.ocmobile.ui.components.CloudBackdrop) { backdrop(c.bg, c.isDark, if (home) "home" else "chat", topOnly = true) }
     return this.background(c.bg)
 }

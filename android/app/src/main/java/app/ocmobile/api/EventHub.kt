@@ -16,6 +16,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import app.ocmobile.widecode.recovery.RecoveryEvent
+import app.ocmobile.widecode.recovery.RecoveryJson
 import kotlinx.serialization.json.JsonObject
 
 /** One global SSE connection to `/global/event`: events of all projects and sessions. */
@@ -77,6 +79,13 @@ class EventHub(private val api: OpenCodeApi, private val runtime: RuntimeControl
         val o = runCatching { OcJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return
         val payload = o.obj("payload") ?: o
         val type = payload.str("type") ?: return
+        // Recovery events carry their own fields at the top level; fold them into the shared recovery state first so a
+        // banner or a notification survives the chat screen being closed.
+        if (RecoveryEvent.isRecovery(type) && Graph.isPrefsReady()) {
+            runCatching { RecoveryJson.decodeFromJsonElement(RecoveryEvent.serializer(), payload) }
+                .getOrNull()
+                ?.let { Graph.recovery.onEvent(it) }
+        }
         events.tryEmit(Event(o.str("directory"), type, payload.obj("properties") ?: JsonObject(emptyMap())))
     }
 }

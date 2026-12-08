@@ -9,14 +9,14 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "app.ocmobile"
+        applicationId = "com.widecode.android"
         minSdk = 26
         // 28 on purpose: proot runs binaries from the app data directory,
         // and with targetSdk >= 29 Android forbids exec from app_data_file (same as Termux).
         // The APK is distributed as a file, not through Play.
         targetSdk = 28
-        versionCode = 13
-        versionName = "0.0.3 beta-3"
+        versionCode = 100
+        versionName = "1.0.0"
         // -Pabi=armeabi-v7a: a build for 32-bit phones without proot, it only connects to a computer
         ndk { abiFilters += (findProperty("abi") as String? ?: "arm64-v8a") }
     }
@@ -70,6 +70,7 @@ dependencies {
     implementation(libs.coil.svg)
     implementation(libs.gms.code.scanner)
     implementation(libs.androidx.fragment)
+    implementation(libs.androidx.work)
 
     testImplementation(libs.junit)
 }

@@ -236,13 +236,13 @@ private fun saveToDownloads(ctx: android.content.Context, name: String, text: St
     if (android.os.Build.VERSION.SDK_INT >= 29) {
         val v = android.content.ContentValues().apply {
             put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
-            put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download/cl0udly")
+            put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download/WideCode")
         }
         val uri = ctx.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: error("no file")
         ctx.contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) }
     } else {
         @Suppress("DEPRECATION")
-        val dir = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "cl0udly").apply { mkdirs() }
+        val dir = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "WideCode").apply { mkdirs() }
         java.io.File(dir, name).writeText(text)
     }
 }

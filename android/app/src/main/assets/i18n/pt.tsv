@@ -2,7 +2,7 @@
 5 hours	5 horas
 7 days	7 dias
 About	Sobre
-About cl0udly	Sobre o cl0udly
+About WideCode	Sobre o WideCode
 Access	Acesso
 Account	Conta
 Achievement unlocked:	Conquista desbloqueada:
@@ -80,7 +80,7 @@ Charging	Carregando
 Charging and low battery	Carregando e bateria fraca
 Chat	Chat
 Chats	Chats
-Chat with cl0udly and play ping-pong	Converse com o cl0udly e jogue pingue-pongue
+Chat with WideCode and play ping-pong	Converse com o WideCode e jogue pingue-pongue
 Checking for updates…	Verificando atualizações…
 Classic	Clássico
 Clear all memory	Limpar toda a memória
@@ -218,7 +218,7 @@ Interrupted	Interrompido
 Interrupted: 	Interrompido: 
 I promise I'm not a ghost.	Prometo que não sou um fantasma.
 I see dead code.	Vejo código morto.
-It's a-me, cl0udly.	Sou eu, cl0udly.
+It's a-me, WideCode.	Sou eu, WideCode.
 It's dangerous to code alone.	É perigoso programar sozinho.
 It's just a refactor.	É só uma refatoração.
 It's not a bug, it's a weather event.	Não é um bug, é um evento meteorológico.
@@ -293,7 +293,7 @@ Narrow	Estreito
 Neutral grey, like the desktop app on this PC	Cinza neutro, como o app de desktop neste PC
 New	Novo
 New chat	Novo chat
-New games with the cloud in Settings → cl0udly	Novos jogos com a nuvem em Configurações → cl0udly
+New games with the cloud in Settings → WideCode	Novos jogos com a nuvem em Configurações → WideCode
 New line	Nova linha
 New task	Nova tarefa
 Next	Próximo
@@ -343,7 +343,7 @@ Open in default browser	Abrir no navegador padrão
 Open links in built-in browser	Abrir links no navegador interno
 Open links in the built-in browser	Abrir links no navegador interno
 Opens Changes when a session edits files.	Abre Alterações quando uma sessão edita arquivos.
-Opens cl0udly when you log in.	Abre o cl0udly quando você faz login.
+Opens WideCode when you log in.	Abre o WideCode quando você faz login.
 Open the folder	Abrir a pasta
 Outfit	Visual
 Outfits	Visuais
@@ -495,7 +495,7 @@ Text size	Tamanho do texto
 That's nice.	Que legal.
 That tickles!	Isso faz cócegas!
 The agent runs in a Linux container (Ubuntu via proot) right on your device — no computer needed. 	O agente roda em um contêiner Linux (Ubuntu via proot) direto no seu dispositivo: sem precisar de computador. 
-The assistant is cl0udly	O assistente é o cl0udly
+The assistant is WideCode	O assistente é o WideCode
 The cloud is fine.	A nuvem está bem.
 The cloud is just someone else's phone.	A nuvem é só o celular de outra pessoa.
 The floor is lava.	O chão é lava.
@@ -560,8 +560,8 @@ What are we building today?	O que vamos construir hoje?
 What are we making?	O que vamos criar?
 What it remembers	O que ele lembra
 What shall we write today?	O que vamos escrever hoje?
-What should cl0udly call you?	Como o cl0udly deve chamar você?
-What should cl0udly know about you?	O que o cl0udly deve saber sobre você?
+What should WideCode call you?	Como o WideCode deve chamar você?
+What should WideCode know about you?	O que o WideCode deve saber sobre você?
 What's new	Novidades
 What's the case?	Qual é o caso?
 What's the plan?	Qual é o plano?
@@ -589,7 +589,7 @@ Yes, delete all notes	Sim, excluir todas as notas
 You	Você
 You came to visit!	Você veio me visitar!
 You found me! Faster now.	Você me encontrou! Agora mais rápido.
-Your cl0udly	Seu cl0udly
+Your WideCode	Seu WideCode
 your computer	seu computador
 You're up to date	Você está em dia
 Your name	Seu nome
@@ -607,7 +607,7 @@ Timeline	Linha do tempo
 Nothing has happened in this chat yet.	Ainda não aconteceu nada neste chat.
 Attached files	Arquivos anexados
 now	agora
-Talk with cl0udly	Falar com cl0udly
+Talk with WideCode	Falar com WideCode
 Listening…	Ouvindo…
 Thinking…	Pensando…
 Tap to interrupt	Toque para interromper
@@ -622,7 +622,7 @@ Go back to the previous version	Voltar para a versão anterior
 Go back	Voltar
 No previous version yet	Ainda não há versão anterior
 the models did not load	os modelos não carregaram
-the cl0udly plugin did not load	o plugin cl0udly não carregou
+the WideCode plugin did not load	o plugin WideCode não carregou
 no opencode binary in the archive	nenhum binário do OpenCode no arquivo
 it did not start	ele não iniciou
 Remember this?	Lembrar disso?
@@ -777,22 +777,22 @@ Interface, colors, fonts and spacing, to send or to keep.	Interface, cores, font
 Apply a theme someone sent you	Aplicar um tema que alguém enviou para você
 Theme applied	Tema aplicado
 Theme copied	Tema copiado
-The clipboard has no cl0udly theme	A área de transferência não tem nenhum tema do cl0udly
+The clipboard has no WideCode theme	A área de transferência não tem nenhum tema do WideCode
 Paste	Colar
 Reflect	Refletir
 Past week	Última semana
 Past month	Último mês
 Past year	Último ano
 No chats in this time yet. Come back after a few.	Ainda não há chats nesse período. Volte depois de alguns.
-Your time with cl0udly	Seu tempo com o cl0udly
+Your time with WideCode	Seu tempo com o WideCode
 Most active day	Dia mais ativo
 Peak hour	Horário de pico
-Days with cl0udly	Dias com o cl0udly
+Days with WideCode	Dias com o WideCode
 Longest streak	Maior sequência
 Chats per day	Chats por dia
 What about	Sobre o quê
 Folders	Pastas
-cl0udly can put this into words: it starts a chat with these numbers and your chat names.	O cl0udly pode colocar isso em palavras: ele inicia um chat com esses números e os nomes dos seus chats.
+WideCode can put this into words: it starts a chat with these numbers and your chat names.	O WideCode pode colocar isso em palavras: ele inicia um chat com esses números e os nomes dos seus chats.
 Write my summary	Escrever meu resumo
 Starting…	Iniciando…
 Couldn't start the chat	Não foi possível iniciar o chat
@@ -851,7 +851,7 @@ Wrap long lines	Quebrar linhas longas
 Yesterday	Ontem
 Earlier	Anteriores
 Major bug fix: error 413 with Pollinations, crashes, the input hiding a draft	Correção importante: erro 413 com Pollinations, travamentos, o campo de entrada ocultando um rascunho
-Reflect: your time with cl0udly over a week, a month or a year	Reflita: seu tempo com cl0udly ao longo de uma semana, um mês ou um ano
+Reflect: your time with WideCode over a week, a month or a year	Reflita: seu tempo com WideCode ao longo de uma semana, um mês ou um ano
 Tabs at the bottom, chats grouped by day, state or folder, a small + menu	Abas na parte inferior, chats agrupados por dia, estado ou pasta, um pequeno menu +
 A Files button under a reply; folder and branch above the input in code chats	Um botão Arquivos sob uma resposta; pasta e branch acima do campo em chats de código
 Hold the mic to dictate; code wrap, + and − in changes, text size	Segure o microfone para ditar; quebra de linha em código, + e − nas alterações, tamanho do texto
@@ -894,8 +894,8 @@ Split replies into sections	Dividir respostas em seções
 Drawing a chart…	Desenhando um gráfico…
 Drawing a picture…	Desenhando uma imagem…
 Something else	Outra coisa
-cl0udly has a new look	O cl0udly tem um visual novo
-cl0udly is updated	O cl0udly foi atualizado
+WideCode has a new look	O WideCode tem um visual novo
+WideCode is updated	O WideCode foi atualizado
 Calm paper colors, bigger menus, smoother chat. Made in the almost style.	Cores de papel calmas, menus maiores, chat mais suave. No estilo almost.
 Here is what changed in this version.	Veja o que mudou nesta versão.
 Got it	Entendi
@@ -1075,7 +1075,7 @@ Files that OpenCode creates in your sessions will show up here.	Os arquivos que 
 Find and fix a bug in my project	Encontre e corrija um bug no meu projeto
 Find it in the OpenCode console under API Keys. It starts with “sk-”.	Encontre-o no console do OpenCode em API Keys. Começa com “sk-”.
 Finish in your browser	Conclua no seu navegador
-First rule of cl0udly:	Primeira regra do cl0udly:
+First rule of WideCode:	Primeira regra do WideCode:
 Fit more on the screen	Caiba mais na tela
 Fixed: the \"OK\" error and the used-up free limit with GitHub Copilot, broken replies from GPT-OSS	Corrigido: o erro “OK” e o limite gratuito esgotado com o GitHub Copilot, respostas quebradas do GPT-OSS
 Folder name	Nome da pasta
@@ -1117,7 +1117,7 @@ Haptic feedback	Feedback tátil
 Hats, snow and confetti on the right days	Chapéus, neve e confete nos dias certos
 Have you tried turning it off	Você já tentou desligá-lo
 Help me choose between two options	Ajude-me a escolher entre duas opções
-Hi! I'm cl0udly.	Oi! Eu sou cl0udly.
+Hi! I'm WideCode.	Oi! Eu sou WideCode.
 Hi! This is how I'll read replies aloud.	Oi! É assim que vou ler as respostas em voz alta.
 Hi, I'm OpenCode	Oi, eu sou OpenCode
 Higher effort means more thorough responses, but takes longer and uses your limits faster.	Mais esforço significa respostas mais completas, mas leva mais tempo e usa seus limites mais rápido.
@@ -1290,7 +1290,7 @@ Pictures/OpenCode	Imagens/OpenCode
 Pinned on top	Fixado no topo
 Plan mode	Modo planejamento
 Plan my week from a messy list	Planeje minha semana a partir de uma lista bagunçada
-Play with cl0udly while you wait ›	Brinque com o cl0udly enquanto espera ›
+Play with WideCode while you wait ›	Brinque com o WideCode enquanto espera ›
 Pollinations no longer works without a key. Pick another model.	Pollinations não funciona mais sem uma chave. Escolha outro modelo.
 Português (Brasil)	Português (Brasil)
 Progress on lock screen	Progresso na tela de bloqueio
@@ -1415,7 +1415,7 @@ Tell it something	Diga algo a ele
 Temperature 0–2 (empty: the model's default)	Temperatura 0–2 (vazio: padrão do modelo)
 That didn't work	Isso não funcionou
 That doesn't look like an OpenCode key.	Isso não parece uma chave do OpenCode.
-That's not a cl0udly connection code	Isso não é um código de conexão do cl0udly
+That's not a WideCode connection code	Isso não é um código de conexão do WideCode
 The app can't show this kind of file.	O app não consegue mostrar esse tipo de arquivo.
 The app speaks Russian and English: pick it in Settings → Language	O app fala russo e inglês: escolha em Configurações → Idioma
 The archive is too big	O arquivo compactado é grande demais
@@ -1547,8 +1547,8 @@ browsing the web	navegando na web
 by almost	por quase
 can make mistakes. Check important changes.	pode cometer erros. Verifique alterações importantes.
 chat model	modelo de chat
-cl0udly classic	cl0udly classic
-cl0udly on the home screen	cl0udly na tela inicial
+WideCode classic	WideCode classic
+WideCode on the home screen	WideCode na tela inicial
 code omitted.	código omitido.
 d MMM	d MMM
 didn't accept the sign-in	não aceitou o login
@@ -1612,7 +1612,7 @@ with a pull request.	com um pull request.
 worries not found.	preocupações não encontradas.
 you always talk about your task.	você sempre fala sobre sua tarefa.
 Only when you say "remember…"	Só quando você disser "lembre…"
-Bots and bridges: a Telegram or Discord bot that answers with your agent, a webhook, anything. Their chats show in the chat list with the history. Ask cl0udly to "make a Telegram bot integration" and it appears here.	Bots e pontes: um bot do Telegram ou Discord que responde com seu agente, um webhook, qualquer coisa. As conversas aparecem na lista com o histórico. Peça ao cl0udly para "criar uma integração de bot do Telegram" e ela aparece aqui.
+Bots and bridges: a Telegram or Discord bot that answers with your agent, a webhook, anything. Their chats show in the chat list with the history. Ask WideCode to "make a Telegram bot integration" and it appears here.	Bots e pontes: um bot do Telegram ou Discord que responde com seu agente, um webhook, qualquer coisa. As conversas aparecem na lista com o histórico. Peça ao WideCode para "criar uma integração de bot do Telegram" e ela aparece aqui.
 friend	amigo
 Hi, {name}.	Oi, {name}.
 Hey, {name}.	Ei, {name}.
@@ -1760,13 +1760,13 @@ OpenCode keeps trying by itself. Stop it to send your next message with another 
 GitHub limits how often a network can check. Try again in an hour.	O GitHub limita com que frequência uma rede pode verificar. Tente de novo em uma hora.
 GitHub is having trouble right now. Try again later.	O GitHub está com problemas agora. Tente mais tarde.
 No connection to GitHub. Check the internet and try again.	Sem conexão com o GitHub. Verifique a internet e tente de novo.
-cl0udly on the web	cl0udly na web
+WideCode on the web	WideCode na web
 Made by almost	Feito por almost
 Other apps from the same hands	Outros apps das mesmas mãos
 Telegram channel	Canal no Telegram
 News, test builds and the chat	Novidades, builds de teste e o chat
 Support the project	Apoiar o projeto
-Help keep cl0udly going	Ajude o cl0udly a continuar
+Help keep WideCode going	Ajude o WideCode a continuar
 Sponsor	Patrocinador
 AIWorldXD on Telegram	AIWorldXD no Telegram
 almost_offi: news and test builds	almost_offi: novidades e builds de teste

@@ -159,7 +159,7 @@ object Team {
     // ---------- the team file: the main agent can change its helpers itself ----------
 
     /** Where the agent sees the lineup (inside the environment) and where the app reads it back. */
-    const val FILE = "/root/.config/opencode/cl0udly-team.json"
+    const val FILE = "/root/.config/opencode/WideCode-team.json"
     private val file get() = Graph.paths.host(FILE)
     private val pretty = Json { prettyPrint = true; encodeDefaults = true }
 

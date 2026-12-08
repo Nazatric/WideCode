@@ -26,7 +26,7 @@ env:
   # Pinned to the toolchain the fork was imported with (`engine/package.json` packageManager).
   BUN_VERSION: "1.4.4"
   # Upstream refuses to run tests from the repository root; every test step runs inside its package.
-  FORCE_COLOR: "1"
+  # No FORCE_COLOR: Bun would colourise a spawned child's stderr and the captured output would carry ANSI escapes.
 
 jobs:
   typecheck:

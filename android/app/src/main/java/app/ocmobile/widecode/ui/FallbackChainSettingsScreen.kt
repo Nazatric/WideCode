@@ -80,7 +80,7 @@ fun FallbackChainSettingsScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("Back") }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = ::save) { Text("Save") }
+            TextButton(onClick = { save() }) { Text("Save") }
         }
         Text("Recovery", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(12.dp))

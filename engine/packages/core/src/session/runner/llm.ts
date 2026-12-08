@@ -42,6 +42,8 @@ import { Provider } from "@opencode/schema/provider"
 import { ModelResolver } from "../../model-resolver.js"
 import { RecoveryCapabilities } from "../../recovery/capabilities.js"
 import { RecoveryStore } from "../../recovery/store.js"
+import { Integration } from "../../integration.js"
+import { Provider as ProviderService } from "../../provider.js"
 import { SessionRunnerRetry } from "./retry.js"
 import { SessionStep } from "./step.js"
 import { PersistentPty } from "../../persistent-pty/index.js"
@@ -87,12 +89,29 @@ const layer = Layer.effect(
     const mediaLimits = yield* MediaLimit.Service
     const signatures = yield* ThinkingSignature.Service
     const resolver = yield* ModelResolver.Service
+    const integrations = yield* Integration.Service
+    const providers = yield* ProviderService.Service
     // Title generation starts once input is visible and must not delay model execution.
     const titles = yield* FiberMap.make<SessionSchema.ID, void, never>()
 
     /** A fallback target as the catalog spells it, so the resolver can hand back a resolved model. */
     const reference = (target: RecoverySchema.Target) =>
       Model.Ref.make({ id: Model.ID.make(target.modelID), providerID: Provider.ID.make(target.providerID) })
+
+    /**
+     * The credential behind a model, when it is one this process can renew without a human: an OAuth grant on the
+     * provider's active connection. Keys and external references answer `undefined`, because only a person can
+     * replace them.
+     */
+    const renewable = (ref: Model.Ref) =>
+      Effect.gen(function* () {
+        const provider = yield* providers.get(ref.providerID)
+        const connection = yield* integrations.connection.active(
+          provider?.integrationID ?? Integration.ID.make(ref.providerID),
+        )
+        if (connection?.type !== "credential" || connection.method !== "oauth") return undefined
+        return connection.id
+      }).pipe(Effect.orElseSucceed(() => undefined))
 
     /**
      * The fallback resolver refuses to guess: a target it cannot describe is skipped. The catalog can describe one
@@ -331,15 +350,6 @@ const layer = Layer.effect(
             Effect.flatMap(retryAttempt === undefined ? loadContext : context.load),
           ))
         initial = undefined
-        const estimate = SessionCompaction.estimatePrompt(loaded)
-        const compacted = yield* compaction.compact({ reason: "auto", context: loaded, estimate })
-        if (compacted.status === "failed") return yield* new StepFailedError({ error: compacted.error })
-        if (compacted.status === "completed") {
-          mediaLimits.clearSession(sessionID)
-          assistantMessageID = SessionMessage.ID.create()
-          continue
-        }
-        yield* compaction.precompute(Effect.succeed(loaded), estimate)
         // A failover target replaces the session's model for the rest of this step. One that no longer resolves (the
         // model left the catalog, its credential is gone) is dropped rather than allowed to strand the step.
         let model = loaded.model
@@ -348,6 +358,18 @@ const layer = Layer.effect(
           if (resolved === undefined) failover = undefined
           else model = resolved
         }
+        // Automatic compaction is judged against the window the step will actually run in: after a switch that is the
+        // fallback model's window, which is often the reason the step moved at all.
+        const running = model === loaded.model ? loaded : { ...loaded, model }
+        const estimate = SessionCompaction.estimatePrompt(loaded)
+        const compacted = yield* compaction.compact({ reason: "auto", context: running, estimate })
+        if (compacted.status === "failed") return yield* new StepFailedError({ error: compacted.error })
+        if (compacted.status === "completed") {
+          mediaLimits.clearSession(sessionID)
+          assistantMessageID = SessionMessage.ID.create()
+          continue
+        }
+        yield* compaction.precompute(Effect.succeed(running), estimate)
         const stepLimitReached = loaded.agent.info.steps !== undefined && step >= loaded.agent.info.steps
         const transcript = SessionModelRequest.baseTranscript({
           agent: loaded.agent.info,
@@ -407,20 +429,31 @@ const layer = Layer.effect(
             ...(endsTurnTool === undefined ? {} : { endsTurnTool }),
             retryAttempt,
             retry: (cause, error, proposed) =>
-              retry.decide({
-                cause,
-                error,
-                agent: loaded.agent.id,
-                model: model.ref,
-                hook: prepared.retry,
-                retry: proposed,
-                step,
-                // What the step needs from whichever target it runs on; the media it carries is part of that.
-                requirement: {
-                  tools: loaded.tools.definitions.length > 0,
-                  modalities: ["text", ...presentModalities(transcript.messages)],
-                  estimatedPromptTokens: estimate.estimated,
-                },
+              Effect.gen(function* () {
+                // Only a renew credential makes a 401 recoverable; everything else is classified as it always was.
+                const credentialID = yield* renewable(model.ref)
+                return yield* retry.decide({
+                  cause,
+                  error,
+                  agent: loaded.agent.id,
+                  model: model.ref,
+                  hook: prepared.retry,
+                  retry: proposed,
+                  credentialRefreshable: credentialID !== undefined,
+                  ...(credentialID === undefined
+                    ? {}
+                    : {
+                        connectionID: credentialID,
+                        refreshCredential: integrations.connection.forceRefresh(credentialID),
+                      }),
+                  step,
+                  // What the step needs from whichever target it runs on; the media it carries is part of that.
+                  requirement: {
+                    tools: loaded.tools.definitions.length > 0,
+                    modalities: ["text", ...presentModalities(transcript.messages)],
+                    estimatedPromptTokens: estimate.estimated,
+                  },
+                })
               }),
             recoverContinuation,
             recoverOverflow: Effect.suspend(() =>
@@ -618,6 +651,9 @@ export const node = makeLocationNode({
     MediaLimit.node,
     ThinkingSignature.node,
     ModelResolver.node,
+    // The failing model's credential is renewed through its provider's active OAuth connection.
+    ProviderService.node,
+    Integration.node,
     Snapshot.node,
     PersistentPty.node,
     ServerHandoff.node,

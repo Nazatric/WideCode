@@ -6,7 +6,7 @@ import { Agent } from "@opencode/schema/agent"
 import { Model } from "@opencode/schema/model"
 import { Recovery as RecoverySchema } from "@opencode/schema/recovery"
 import { SessionError } from "@opencode/schema/session-error"
-import { Clock, Duration, Effect, Option } from "effect"
+import { Clock, Duration, Effect, Exit, Option } from "effect"
 import { Bus } from "../../bus.js"
 import { ModelRetry } from "../../model-retry.js"
 import { PluginHooks } from "../../plugin/hooks.js"
@@ -17,6 +17,7 @@ import { RecoveryClassifier } from "../../recovery/classifier.js"
 import { RecoveryFallback } from "../../recovery/fallback.js"
 import { RecoveryHealth } from "../../recovery/health.js"
 import { RecoveryStore } from "../../recovery/store.js"
+import { RecoveryAuth } from "../../recovery/auth-recovery.js"
 import { attemptsBudget } from "../../recovery/orchestrator.js"
 import { RecoveryNetwork } from "../../recovery/network.js"
 import { RecoveryPolicyState } from "../../recovery/policy.js"
@@ -32,6 +33,12 @@ interface Input {
   readonly step?: number
   /** What the step needs from a target; without it there is nothing to fail over to. */
   readonly requirement?: RecoveryFallback.Requirement
+  /** Whether the target's credential can be renewed without a human (an OAuth grant with a refresh method). */
+  readonly credentialRefreshable?: boolean
+  /** Renews that credential; concurrent steps share one execution through `RecoveryAuth`. */
+  readonly refreshCredential?: Effect.Effect<boolean, unknown>
+  /** Identity of the credential's flight, so every subagent on the same token joins the same refresh. */
+  readonly connectionID?: string
 }
 
 export interface Decision {
@@ -75,6 +82,21 @@ const consult = (hooks: Option.Option<PluginHooks.Interface>, event: RecoveryCla
         .trigger("recovery", "classify", event)
         .pipe(Effect.ignoreCause({ log: "Warn", message: "A recovery classify hook failed" }))
     return event.classified
+  })
+
+/**
+ * Renews the failing target's credential once, through the single-flight registry when it is in the graph, so a fan-out
+ * of subagents on one expired token makes one call to the identity provider rather than one each.
+ */
+const renew = (
+  auth: Option.Option<RecoveryAuth.Interface>,
+  key: string,
+  effect: Effect.Effect<boolean, unknown>,
+) =>
+  Effect.gen(function* () {
+    if (Option.isNone(auth)) return yield* effect.pipe(Effect.orElseSucceed(() => false))
+    const outcome = yield* auth.value.run(key, effect)
+    return Exit.isSuccess(outcome.exit) && outcome.exit.value === true
   })
 
 /**
@@ -146,6 +168,7 @@ export const policy = (
     const network = yield* Effect.serviceOption(RecoveryNetwork.Service)
     const hooks = yield* Effect.serviceOption(PluginHooks.Service)
     const health = yield* Effect.serviceOption(RecoveryHealth.Service)
+    const auth = yield* Effect.serviceOption(RecoveryAuth.Service)
     // Targets this step has already left behind; a step never ping-pongs back to one it gave up on.
     const visited: Array<RecoverySchema.Target> = [...resumed]
     const store = yield* Effect.serviceOption(RecoveryStore.Service)
@@ -180,92 +203,121 @@ export const policy = (
     return (input: Input) =>
       Effect.gen(function* () {
         const next = yield* decide(input)
-        if (!next) return { retry: false as const }
-        if (Option.isSome(recovery)) {
-          const settings = yield* recovery.value.get
-          if (settings.enabled) {
-            const online = Option.isSome(network) ? yield* network.value.online : true
-            const target: RecoverySchema.Target = {
-              providerID: input.model.providerID,
-              modelID: input.model.id,
-            }
-            original ??= target
-            const classified = yield* consult(hooks, {
-              sessionID,
-              target,
-              message: input.cause.reason?.message ?? String(input.cause),
-              ...(input.cause.reason?.http?.status === undefined ? {} : { status: input.cause.reason.http.status }),
-              classified: RecoveryClassifier.classify({
-                cause: input.cause,
-                context: { networkOnline: online, credentialRefreshable: false },
-                target,
-              }),
-            })
-            const observation = {
-              failureClass: classified.failureClass,
-              message: classified.message,
-              attempt: next.attempt,
-            }
-            if (!online && Option.isSome(network)) {
-              yield* observe({ ...observation, kind: "paused_offline" })
-              yield* network.value.waitOnline
-            }
-            // The class decides the ceiling: a burst throttle gets several tries, an auth failure gets one.
-            const spent = (perTarget.get(RecoverySchema.targetKey(target)) ?? 0) + 1
-            perTarget.set(RecoverySchema.targetKey(target), spent)
-            if (spent >= attemptsBudget(settings, classified.failureClass)) {
-              // This target is spent, but another authorized one may still serve the step.
-              const switched = yield* failover({
-                policy: settings,
-                current: target,
-                failure: classified,
-                requirement: input.requirement,
-                online,
+        const engine = Option.isSome(recovery) ? recovery.value : undefined
+        const settings = engine === undefined ? undefined : yield* engine.get
+        const enabled = settings?.enabled === true
+        const target: RecoverySchema.Target = {
+          providerID: input.model.providerID,
+          modelID: input.model.id,
+        }
+        original ??= target
+        const online = Option.isSome(network) ? yield* network.value.online : true
+        // Classifying before the provider's own retry policy is consulted matters: an auth failure is not transient, so
+        // that policy has nothing to retry, yet renewing the grant is exactly what fixes it.
+        const classified =
+          enabled && settings !== undefined
+            ? yield* consult(hooks, {
                 sessionID,
-                step: input.step,
-                hooks,
-                capabilities: (target) =>
-                  Effect.gen(function* () {
-                    const known = yield* recovery.value.capabilitiesFor(target)
-                    if (known !== undefined || learn === undefined) return known
-                    const described = yield* learn(target).pipe(Effect.orElseSucceed(() => undefined))
-                    // Remember it: the resolver runs again on every decision, and the API reports the same record.
-                    if (described !== undefined) yield* recovery.value.registerCapabilities(target, described)
-                    return described
-                  }),
-                allow: Option.isSome(health) ? health.value.allow : () => Effect.succeed(true),
-                visited,
-              })
-              if (switched !== undefined) {
-                yield* remember(switched, { phase: "SWITCHING_TARGET" }, next.attempt)
-                yield* observe({
-                  ...observation,
-                  kind: "model_switched",
-                  from: target,
-                  target: switched,
-                })
-                return { retry: true as const, attempt: next.attempt, delay: 0, switchTo: switched }
-              }
-              const terminal =
-                classified.failureClass === "AUTH_TERMINAL" || classified.failureClass === "BILLING_OR_HARD_QUOTA"
-              // A step that ended for a human or for good leaves that behind for the boot reconciler to read.
-              yield* remember(
                 target,
-                {
-                  phase: terminal ? "PAUSED_NEEDS_USER" : "EXHAUSTED",
-                  lastError: classified,
-                },
-                next.attempt,
-              )
-              yield* observe({ ...observation, kind: terminal ? "auth_required" : "exhausted" })
-              return { retry: false as const }
+                message: input.cause.reason?.message ?? String(input.cause),
+                ...(input.cause.reason?.http?.status === undefined ? {} : { status: input.cause.reason.http.status }),
+                classified: RecoveryClassifier.classify({
+                  cause: input.cause,
+                  context: { networkOnline: online, credentialRefreshable: input.credentialRefreshable === true },
+                  target,
+                }),
+              })
+            : undefined
+
+        // A credential the engine can renew is renewed once, then the step tries the same target again; that attempt
+        // repairs the failure instead of retrying it, so it does not spend the target's budget.
+        if (
+          enabled &&
+          classified?.failureClass === "AUTH_RECOVERABLE" &&
+          input.refreshCredential !== undefined
+        ) {
+          const attempt = next?.attempt ?? 1
+          yield* remember(target, { phase: "AUTH_REFRESH" }, attempt)
+          const renewed = yield* renew(
+            auth,
+            input.connectionID ?? RecoverySchema.targetKey(target),
+            input.refreshCredential,
+          )
+          if (renewed) return { retry: true as const, attempt, delay: 0 }
+          // Nothing renewed it: only a human reconnecting the integration can help now.
+          const terminal = { ...classified, failureClass: "AUTH_TERMINAL" as const }
+          yield* remember(target, { phase: "PAUSED_NEEDS_USER", lastError: terminal }, attempt)
+          yield* observe({
+            failureClass: "AUTH_TERMINAL",
+            message: classified.message,
+            attempt,
+            kind: "auth_required",
+          })
+          return { retry: false as const }
+        }
+
+        if (!next) return { retry: false as const }
+
+        if (engine !== undefined && settings?.enabled === true && classified !== undefined) {
+          // Narrowed once, so the capability lookup below closes over a defined engine.
+          const recovering = engine
+          const observation = {
+            failureClass: classified.failureClass,
+            message: classified.message,
+            attempt: next.attempt,
+          }
+          if (!online && Option.isSome(network)) {
+            yield* observe({ ...observation, kind: "paused_offline" })
+            yield* network.value.waitOnline
+          }
+          // The class decides the ceiling: a burst throttle gets several tries, an auth failure gets one.
+          const spent = (perTarget.get(RecoverySchema.targetKey(target)) ?? 0) + 1
+          perTarget.set(RecoverySchema.targetKey(target), spent)
+          if (spent >= attemptsBudget(settings, classified.failureClass)) {
+            // This target is spent, but another authorized one may still serve the step.
+            const switched = yield* failover({
+              policy: settings,
+              current: target,
+              failure: classified,
+              requirement: input.requirement,
+              online,
+              sessionID,
+              step: input.step,
+              hooks,
+              capabilities: (target) =>
+                Effect.gen(function* () {
+                  const known = yield* recovering.capabilitiesFor(target)
+                  if (known !== undefined || learn === undefined) return known
+                  const described = yield* learn(target).pipe(Effect.orElseSucceed(() => undefined))
+                  // Remember it: the resolver runs again on every decision, and the API reports the same record.
+                  if (described !== undefined) yield* recovering.registerCapabilities(target, described)
+                  return described
+                }),
+              allow: Option.isSome(health) ? health.value.allow : () => Effect.succeed(true),
+              visited,
+            })
+            if (switched !== undefined) {
+              yield* remember(switched, { phase: "SWITCHING_TARGET" }, next.attempt)
+              yield* observe({ ...observation, kind: "model_switched", from: target, target: switched })
+              return { retry: true as const, attempt: next.attempt, delay: 0, switchTo: switched }
             }
-            if (next.retry) {
-              const now = yield* Clock.currentTimeMillis
-              yield* observe({ ...observation, kind: "retry_scheduled", wakeAtMs: now + next.delay })
-            }
+            const terminal =
+              classified.failureClass === "AUTH_TERMINAL" || classified.failureClass === "BILLING_OR_HARD_QUOTA"
+            // A step that ended for a human or for good leaves that behind for the boot reconciler to read.
+            yield* remember(
+              target,
+              { phase: terminal ? "PAUSED_NEEDS_USER" : "EXHAUSTED", lastError: classified },
+              next.attempt,
+            )
+            yield* observe({ ...observation, kind: terminal ? "auth_required" : "exhausted" })
+            return { retry: false as const }
+          }
+          if (next.retry) {
+            const now = yield* Clock.currentTimeMillis
+            yield* observe({ ...observation, kind: "retry_scheduled", wakeAtMs: now + next.delay })
           }
         }
+
         const event: PluginHooks.Domains["session"]["retry"] = {
           sessionID,
           agent: input.agent,

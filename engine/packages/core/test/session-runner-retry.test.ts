@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test"
-import { AIError, HttpContext, ProviderInternalError, TransportError } from "@opencode/ai/effect"
+import { AIError, AuthenticationError, HttpContext, ProviderInternalError, TransportError } from "@opencode/ai/effect"
 import { ModelRetry } from "@opencode/core/model-retry"
 import { Agent } from "@opencode/schema/agent"
 import { Model } from "@opencode/schema/model"
 import { Provider } from "@opencode/core/provider"
 import { SessionSchema } from "@opencode/core/session/schema"
 import { PluginHooks } from "@opencode/core/plugin/hooks"
-import { RecoveryHealth, RecoveryPolicyState, RecoveryStore } from "@opencode/core/recovery"
+import { RecoveryAuth, RecoveryHealth, RecoveryPolicyState, RecoveryStore } from "@opencode/core/recovery"
 import { SessionRunnerRetry } from "@opencode/core/session/runner/retry"
 import { toSessionError } from "@opencode/core/session/to-session-error"
-import { Clock, Duration, Effect, Layer } from "effect"
+import { Clock, Duration, Effect, Layer, Ref } from "effect"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { TestClock } from "effect/testing"
 import { it } from "./lib/effect"
@@ -25,6 +25,12 @@ const dnsFailure = new AIError({
     operation: "request",
     code: "ENOTFOUND",
     url: "https://opencode.ai/zen/v1/responses",
+  }),
+})
+const unauthorized = new AIError({
+  reason: new AuthenticationError({
+    message: "token expired",
+    http: new HttpContext({ url: "https://x", status: 401, headers: {} }),
   }),
 })
 const refused = new AIError({
@@ -286,6 +292,68 @@ describe("SessionRunnerRetry.policy", () => {
         ),
       ),
     ),
+  )
+
+  it.effect("renews a renewable credential once, then tries the same target again", () =>
+    Effect.gen(function* () {
+      const seen: SessionRunnerRetry.Observation[] = []
+      const renewals = yield* Ref.make(0)
+      const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_auth"), (observation) =>
+        Effect.sync(() => void seen.push(observation)),
+      )
+      // A 401 on an OAuth grant is recoverable; the refresh is the repair, not a retry.
+      const decision = yield* policy({
+        ...input(unauthorized),
+        credentialRefreshable: true,
+        connectionID: "cred_1",
+        refreshCredential: Ref.update(renewals, (count) => count + 1).pipe(Effect.as(true)),
+      })
+      expect(decision).toEqual({ retry: true, attempt: 2, delay: 0 })
+      expect(yield* Ref.get(renewals)).toBe(1)
+      // A repair is not a retry: nothing was scheduled, so nothing is announced.
+      expect(seen).toEqual([])
+    }).pipe(Effect.provide(RecoveryPolicyState.layer())),
+  )
+
+  it.effect("asks a human when the credential cannot be renewed", () =>
+    Effect.gen(function* () {
+      const seen: SessionRunnerRetry.Observation[] = []
+      const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_auth_fail"), (observation) =>
+        Effect.sync(() => void seen.push(observation)),
+      )
+      const decision = yield* policy({
+        ...input(unauthorized),
+        credentialRefreshable: true,
+        connectionID: "cred_2",
+        refreshCredential: Effect.succeed(false),
+      })
+      expect(decision.retry).toBe(false)
+      expect(seen.map((observation) => observation.kind)).toEqual(["auth_required"])
+      expect(seen[0].failureClass).toBe("AUTH_TERMINAL")
+    }).pipe(Effect.provide(RecoveryPolicyState.layer())),
+  )
+
+  it.effect("shares one renewal across concurrent steps on the same credential", () =>
+    Effect.gen(function* () {
+      const calls = yield* Ref.make(0)
+      const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_auth_shared"))
+      const ask = () =>
+        policy({
+          ...input(unauthorized),
+          credentialRefreshable: true,
+          connectionID: "cred_shared",
+          // One yield point is enough to let the other four fibers reach the registry before the leader completes.
+          // (`yieldNow` is a plain effect here, not a thunk.)
+          refreshCredential: Effect.yieldNow.pipe(
+            Effect.andThen(Ref.updateAndGet(calls, (count) => count + 1)),
+            Effect.as(true),
+          ),
+        })
+      // Five subagents landing on the same expired token at once.
+      const decisions = yield* Effect.all([ask(), ask(), ask(), ask(), ask()], { concurrency: "unbounded" })
+      expect(decisions.every((decision) => decision.retry)).toBe(true)
+      expect(yield* Ref.get(calls)).toBe(1)
+    }).pipe(Effect.provide(Layer.merge(RecoveryAuth.layer, RecoveryPolicyState.layer()))),
   )
 
   it.effect("lets a plugin veto or force the fallback target", () =>

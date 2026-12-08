@@ -55,7 +55,8 @@ jobs:
         working-directory: engine/packages/cli
         run: |
           set -euo pipefail
-          built=dist/opencode-linux-arm64/bin/opencode
+          # `targetName` maps the linux-arm64 target to the `cli` artifact name.
+          built=dist/cli-linux-arm64/bin/opencode
           test -f "$built"
           file "$built" | tee /tmp/file.txt
           grep -Eiq "ELF 64-bit LSB.*(ARM aarch64|aarch64)" /tmp/file.txt
@@ -65,7 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/$ENGINE_BINARY"
-          cp dist/opencode-linux-arm64/bin/opencode "$out"
+          cp dist/cli-linux-arm64/bin/opencode "$out"
           chmod +x "$out"
           sha256sum "$out" | awk '{print $1}' > "$RUNNER_TEMP/$ENGINE_BINARY.sha256"
           echo "engine sha256: $(cat "$RUNNER_TEMP/$ENGINE_BINARY.sha256")"
@@ -91,10 +92,17 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: ${{ env.GRADLE_VERSION }}
+      - name: Android SDK check
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>}"
+          sdkmanager --list_installed 2>/dev/null | head -20 || true
+      - name: accept SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
       - name: unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
       - name: upload test report

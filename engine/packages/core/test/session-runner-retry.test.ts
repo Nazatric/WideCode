@@ -5,10 +5,12 @@ import { Agent } from "@opencode/schema/agent"
 import { Model } from "@opencode/schema/model"
 import { Provider } from "@opencode/core/provider"
 import { SessionSchema } from "@opencode/core/session/schema"
+import { PluginHooks } from "@opencode/core/plugin/hooks"
 import { RecoveryPolicyState } from "@opencode/core/recovery"
 import { SessionRunnerRetry } from "@opencode/core/session/runner/retry"
 import { toSessionError } from "@opencode/core/session/to-session-error"
-import { Clock, Duration, Effect } from "effect"
+import { Clock, Duration, Effect, Layer } from "effect"
+import { LayerNode } from "@opencode/util/effect/layer-node"
 import { TestClock } from "effect/testing"
 import { it } from "./lib/effect"
 
@@ -76,6 +78,64 @@ describe("SessionRunnerRetry.policy", () => {
       expect(seen[0].wakeAtMs ?? 0).toBeGreaterThan(0)
       expect(seen.at(-1)?.kind).toBe("exhausted")
     }).pipe(Effect.provide(RecoveryPolicyState.layer({ maxAttemptsPerTarget: { outage: 2 } }))),
+  )
+
+  it.effect("lets a plugin replace the verdict, and the ceiling and the event follow it", () =>
+    Effect.gen(function* () {
+      const hooks = yield* PluginHooks.Service
+      const seen: SessionRunnerRetry.Observation[] = []
+      const consulted: Array<{ sessionID?: string; target?: unknown; failureClass?: string }> = []
+      yield* hooks.register("recovery", "classify", (event) =>
+        Effect.sync(() => {
+          consulted.push({ sessionID: event.sessionID, target: event.target, failureClass: event.classified.failureClass })
+          // This plugin knows the provider's 500 wording: it is a dropped connection, not an outage.
+          if (event.classified.failureClass === "PROVIDER_OUTAGE")
+            event.classified = { ...event.classified, failureClass: "NETWORK_TRANSIENT" }
+        }),
+      )
+
+      const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_hook"), (observation) =>
+        Effect.sync(() => void seen.push(observation)),
+      )
+      const allowed: boolean[] = []
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const decision = yield* policy(input(internal))
+        allowed.push(decision.retry)
+        if (!decision.retry) break
+      }
+
+      // The verdict decides the ceiling: the outage allowance stops at three attempts, the network one at six.
+      expect(allowed).toEqual([true, true, true, true, true, false])
+      expect(consulted[0]).toEqual({
+        sessionID: "ses_hook",
+        target: { providerID: "provider", modelID: "model" },
+        failureClass: "PROVIDER_OUTAGE",
+      })
+      expect(seen[0].kind).toBe("retry_scheduled")
+      expect(seen[0].failureClass).toBe("NETWORK_TRANSIENT")
+      expect(seen.at(-1)?.kind).toBe("exhausted")
+    }).pipe(Effect.provide(Layer.merge(RecoveryPolicyState.layer(), LayerNode.compile(PluginHooks.node)))),
+  )
+
+  it.effect("keeps the built-in verdict when a classify hook throws", () =>
+    Effect.gen(function* () {
+      const hooks = yield* PluginHooks.Service
+      yield* hooks.register("recovery", "classify", () =>
+        Effect.sync(() => {
+          throw new Error("plugin bug")
+        }),
+      )
+
+      const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_hook_throw"))
+      const allowed: boolean[] = []
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const decision = yield* policy(input(internal))
+        allowed.push(decision.retry)
+        if (!decision.retry) break
+      }
+      // Still the outage allowance from the resolved policy: three attempts, then stop.
+      expect(allowed).toEqual([true, true, false])
+    }).pipe(Effect.provide(Layer.merge(RecoveryPolicyState.layer(), LayerNode.compile(PluginHooks.node)))),
   )
 
   it.effect("stops retrying transport timeouts after three attempts", () =>

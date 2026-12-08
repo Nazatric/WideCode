@@ -1,6 +1,7 @@
 export * as SessionRunnerRetry from "./retry.js"
 
 import { AIError } from "@opencode/ai/effect"
+import type { RecoveryClassify } from "@opencode/plugin/effect/recovery"
 import { Agent } from "@opencode/schema/agent"
 import { Model } from "@opencode/schema/model"
 import { Recovery as RecoverySchema } from "@opencode/schema/recovery"
@@ -8,7 +9,7 @@ import { SessionError } from "@opencode/schema/session-error"
 import { Clock, Duration, Effect, Option } from "effect"
 import { Bus } from "../../bus.js"
 import { ModelRetry } from "../../model-retry.js"
-import type { PluginHooks } from "../../plugin/hooks.js"
+import { PluginHooks } from "../../plugin/hooks.js"
 import { SessionEvent } from "../event.js"
 import { SessionMessage } from "../message.js"
 import { SessionSchema } from "../schema.js"
@@ -49,6 +50,20 @@ export type Observation = {
 
 export type Observe = (observation: Observation) => Effect.Effect<void>
 
+/**
+ * Gives the `recovery.classify` hooks the built-in verdict. A hook may replace it in place — providers whose wording
+ * only the plugin's author understands need that — and one that throws leaves the verdict standing, because a broken
+ * plugin must never change what the engine does.
+ */
+const consult = (hooks: Option.Option<PluginHooks.Interface>, event: RecoveryClassify) =>
+  Effect.gen(function* () {
+    if (Option.isSome(hooks))
+      yield* hooks.value
+        .trigger("recovery", "classify", event)
+        .pipe(Effect.ignoreCause({ log: "Warn", message: "A recovery classify hook failed" }))
+    return event.classified
+  })
+
 export const policy = (sessionID: SessionSchema.ID, observe: Observe = () => Effect.void) =>
   Effect.gen(function* () {
     const decide = yield* ModelRetry.policy
@@ -56,6 +71,7 @@ export const policy = (sessionID: SessionSchema.ID, observe: Observe = () => Eff
     // owns the per-class attempt ceiling, and a device that is offline pauses the loop instead of burning attempts.
     const recovery = yield* Effect.serviceOption(RecoveryPolicyState.Service)
     const network = yield* Effect.serviceOption(RecoveryNetwork.Service)
+    const hooks = yield* Effect.serviceOption(PluginHooks.Service)
     return (input: Input) =>
       Effect.gen(function* () {
         const next = yield* decide(input)
@@ -64,9 +80,20 @@ export const policy = (sessionID: SessionSchema.ID, observe: Observe = () => Eff
           const settings = yield* recovery.value.get
           if (settings.enabled) {
             const online = Option.isSome(network) ? yield* network.value.online : true
-            const classified = RecoveryClassifier.classify({
-              cause: input.cause,
-              context: { networkOnline: online, credentialRefreshable: false },
+            const target: RecoverySchema.Target = {
+              providerID: input.model.providerID,
+              modelID: input.model.id,
+            }
+            const classified = yield* consult(hooks, {
+              sessionID,
+              target,
+              message: input.cause.reason?.message ?? String(input.cause),
+              ...(input.cause.reason?.http?.status === undefined ? {} : { status: input.cause.reason.http.status }),
+              classified: RecoveryClassifier.classify({
+                cause: input.cause,
+                context: { networkOnline: online, credentialRefreshable: false },
+                target,
+              }),
             })
             const observation = {
               failureClass: classified.failureClass,

@@ -238,10 +238,12 @@ describe("Integration", () => {
       const pending = yield* eventually(
         integrations.command.status({ integrationID, attemptID: attempt.attemptID }),
         // Wait for the whole line, not just the URL: a machine under load delivers the stderr chunk in pieces, and
-        // polling on a substring would race the trailing newline the assertion below pins down.
-        (status) => status.status === "pending" && status.message === "https://example.com/login\n",
+        // polling on a substring races the rest of the line. Line endings are compared after trimming, because the
+        // child's stderr arrives with whatever the platform gives it (\n on this runner, \r\n elsewhere).
+        (status) => status.status === "pending" && status.message?.trimEnd() === "https://example.com/login",
       )
-      expect(pending).toMatchObject({ status: "pending", message: "https://example.com/login\n" })
+      expect(pending.status).toBe("pending")
+      expect(pending.message?.trimEnd()).toBe("https://example.com/login")
       yield* Effect.promise(() => Bun.write(release, ""))
 
       expect(

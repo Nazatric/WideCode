@@ -145,10 +145,15 @@ jobs:
           set -o pipefail
           log="$GITHUB_WORKSPACE/core-tests.log"
           annotate() {
-            # Annotations travel over api.github.com, which stays readable even when the log host is blocked.
-            grep -aE '^\(fail\)|error:|Expected|Received|at .*\.test\.ts' "$log" | head -60 | while IFS= read -r line; do
-              echo "::error::${line//$'\r'/}"
-            done
+            # One annotation carries every failure: GitHub keeps only ten per step, and the log host is not reachable
+            # everywhere. %0A is a newline inside a workflow command.
+            msg=""
+            while IFS= read -r line; do
+              line="${line//%/%25}"
+              line="${line//$'\r'/}"
+              msg+="${line}%0A"
+            done < <(grep -aE '^\(fail\)|error:|Expected|Received|Timed out' "$log" | head -160)
+            echo "::error title=test failures::${msg:-no failure lines in the log}"
           }
           if bun test --timeout 30000 \
             test/session-runner-retry.test.ts \

@@ -110,10 +110,15 @@ jobs:
           if gradle --no-daemon --console=plain :app:testDebugUnitTest --stacktrace 2>&1 | tee "$log"; then
             exit 0
           fi
-          # Kotlin compile errors and failing assertions become annotations, which stay readable from the API.
-          grep -aE '^(e|w): |FAILED|Expected|tests completed' "$log" | head -60 | while IFS= read -r line; do
-            echo "::error::${line//$'\r'/}"
-          done
+          # One annotation carries every compiler error: GitHub keeps only ten annotations per step, and the log host
+          # is not reachable everywhere, so the whole list travels in a single message (%0A is a newline).
+          msg=""
+          while IFS= read -r line; do
+            line="${line//%/%25}"
+            line="${line//$'\r'/}"
+            msg+="${line}%0A"
+          done < <(grep -a '^e: ' "$log" | sed 's#file:///[^ ]*/android/##' | head -120)
+          echo "::error title=Kotlin errors::${msg:-no e: lines in the log}"
           exit 1
       - name: upload test report
         if: always()
@@ -130,9 +135,13 @@ jobs:
           if gradle --no-daemon --console=plain :app:assembleDebug --stacktrace 2>&1 | tee "$log"; then
             exit 0
           fi
-          grep -aE '^(e|w): |FAILED|error:|Expected' "$log" | head -60 | while IFS= read -r line; do
-            echo "::error::${line//$'\r'/}"
-          done
+          msg=""
+          while IFS= read -r line; do
+            line="${line//%/%25}"
+            line="${line//$'\r'/}"
+            msg+="${line}%0A"
+          done < <(grep -aE '^(e|w): |FAILED|error:' "$log" | sed 's#file:///[^ ]*/android/##' | head -120)
+          echo "::error title=Gradle errors::${msg:-no compiler lines in the log}"
           exit 1
       - uses: actions/upload-artifact@v4
         with:

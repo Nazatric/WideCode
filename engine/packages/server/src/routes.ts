@@ -12,7 +12,7 @@ import { Bus } from "@opencode/core/bus"
 import { EventLogger } from "@opencode/core/event-logger"
 import { FileSystemSearch } from "@opencode/core/filesystem/search"
 import { Credential } from "@opencode/core/credential"
-import { Recovery } from "@opencode/core/recovery"
+import { Recovery, RecoveryObserver } from "@opencode/core/recovery"
 import { Config } from "@opencode/core/config"
 import { PermissionSaved } from "@opencode/core/permission/saved"
 import { BrowserTunnelGateway } from "@opencode/core/experimental/browser-tunnel"
@@ -133,6 +133,8 @@ const applicationServiceNodes = [
   PushList.node,
   PushSender.node,
   PushWatcher.node,
+  // Hands every recovery event to the plugin hooks of the Location it belongs to.
+  RecoveryObserver.node,
 ] as const
 const applicationServices = LayerNode.group(applicationServiceNodes)
 

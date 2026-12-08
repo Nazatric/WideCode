@@ -8,6 +8,7 @@ export { RecoveryOrchestrator } from "./orchestrator.js"
 export { RecoveryReconcile } from "./reconcile.js"
 export { RecoveryPolicyState } from "./policy.js"
 export { RecoveryNetwork } from "./network.js"
+export { RecoveryObserver } from "./observer.js"
 
 import { Recovery as RecoverySchema } from "@opencode/schema/recovery"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"

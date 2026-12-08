@@ -108,7 +108,7 @@ fun HomeScreen(nav: Nav, onMenu: () -> Unit, code: Boolean = false) {
                 left = { Row(verticalAlignment = Alignment.CenterVertically) { app.ocmobile.ui.components.MenuBtn(onMenu); app.ocmobile.ui.components.TopModelPill(state) } },
                 right = {
                     app.ocmobile.ui.components.UsageRing(null, nav)
-                    if (Oc.look.id == "cloud") app.ocmobile.ui.components.GhostCloudButton(ghost) { ghost = !ghost }
+                    if (Oc.look.id == "cloud") app.ocmobile.ui.components.BadgeButton(ghost) { ghost = !ghost }
                     else IconBtn(Ic.Ghost, { ghost = !ghost }, tint = if (ghost) c.text else c.textDim)
                     if (code) Row(
                         Modifier.padding(end = 8.dp).clip(CircleShape).clickable { picker = true }.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -134,7 +134,7 @@ fun HomeScreen(nav: Nav, onMenu: () -> Unit, code: Boolean = false) {
                         if (g) {
                             if (Oc.look.id == "cloud") {
                                 // anonymous chat: a ghost cloud, nothing is saved
-                                app.ocmobile.ui.components.GhostCloud(112.dp, eyesLook = state.text.isNotEmpty())
+                                app.ocmobile.ui.components.BadgeMark(112.dp, eyesLook = state.text.isNotEmpty())
                                 Spacer(Modifier.height(26.dp))
                                 Txt("Anonymous chat", size = 24.sp, weight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                                 Spacer(Modifier.height(10.dp))

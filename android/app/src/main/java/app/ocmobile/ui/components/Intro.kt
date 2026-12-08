@@ -111,7 +111,7 @@ fun IntroHost() {
             "terminal" -> TerminalIntro(p)
             "desktop" -> DesktopIntro(p)
             "chatgpt" -> ChatGptIntro(p)
-            "cloud" -> if (classic) CloudIntro(p, exit = 1f - fade.value) else AlmostIntro(p, exit = 1f - fade.value)
+            "cloud" -> if (classic) MarkIntro(p, exit = 1f - fade.value) else AlmostIntro(p, exit = 1f - fade.value)
             "kimi" -> KimiIntro(p)
             else -> ClaudeIntro(p)
         }
@@ -379,16 +379,14 @@ private fun AlmostIntro(t: Float, exit: Float) {
         ) {
             Canvas(Modifier.size(width = 124.dp, height = 84.dp)) {
                 val drop = pop(t, 0f, 0.3f)
-                val w = size.width
-                val y = (size.height - CH * w / CW) / 2 - (1f - drop) * 28.dp.toPx()
-                val blink = if (t in 0.4f..0.45f) 1f else 0f
-                val eyeDx = if (t in 0.5f..0.6f) -0.035f else if (t in 0.6f..0.7f) 0.035f else 0f
-                val mood = if (t > 0.8f) CloudMood.Happy else CloudMood.Idle
+                // the mark is square: it lands inside the 124 × 84 box and settles
+                val side = minOf(size.width, size.height)
+                val x = (size.width - side) / 2
+                val y = (size.height - side) / 2 - (1f - drop) * 28.dp.toPx()
+                val tint = if (t > 0.8f) c.ok else c.text
                 val a = seg(t, 0f, 0.16f)
                 if (a > 0f) {
-                    drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(-w, -size.height, w * 2, size.height * 2), androidx.compose.ui.graphics.Paint().apply { alpha = a })
-                    drawIconCloud(0f, y, w, mood, eyeDx, blink, if (c.isDark) c.bg else INK, outline = if (c.isDark) null else INK)
-                    drawContext.canvas.restore()
+                    drawMark(x, y, side, tint, c.accent, alpha = a)
                 }
             }
             Spacer(Modifier.height(28.dp))

@@ -37,7 +37,7 @@ private fun Kit() {
         OcSwitch(false) {}
         IconBtn(Ic.Menu, {})
         Monogram("openrouter", "OpenRouter")
-        MiniCloudIcon(40.dp)
+        MiniMark(40.dp)
     }
     SettingsRow("Model", subtitle = "Free model", icon = Ic.Palette, onClick = {}, chevron = true)
     Skeleton(Modifier.width(280.dp), lines = 3)

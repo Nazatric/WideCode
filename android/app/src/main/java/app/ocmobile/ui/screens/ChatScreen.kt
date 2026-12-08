@@ -364,7 +364,7 @@ fun ChatScreen(id: String, nav: Nav, onMenu: () -> Unit) {
                             var reacting by remember { mutableStateOf(false) }
                             LaunchedEffect(outcome) { if (outcome != null && System.currentTimeMillis() - outcome.at < 1000) { reacting = true; kotlinx.coroutines.delay(1800); reacting = false } }
                             if (!busy && reacting && outcome != null && outcome.sessionId == id && Oc.look.id == "cloud") Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                app.ocmobile.ui.components.CloudOutcomeGlyph(outcome.ok, 32.dp)
+                                app.ocmobile.ui.components.MarkOutcomeGlyph(outcome.ok, 32.dp)
                                 Spacer(Modifier.width(10.dp))
                                 Txt(if (outcome.ok) "Done" else "That didn't work", size = 15.sp, color = c.textDim)
                             }
@@ -507,7 +507,6 @@ fun ChatScreen(id: String, nav: Nav, onMenu: () -> Unit) {
                     }
                 }
             }
-            if (myQuestion == null && myPerm == null) app.ocmobile.ui.components.HelperClouds(id)
             // folder · branch of a code chat, a tap opens Git (Settings → Layout)
             val dir = chat.directory
             if (myQuestion == null && myPerm == null && Graph.prefs.composerChips && !dir.isNullOrBlank() && dir.trimEnd('/') != app.ocmobile.data.CHAT_DIR)

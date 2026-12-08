@@ -492,7 +492,7 @@ fun KimiHero(code: Boolean, typing: Boolean = false, onMore: () -> Unit) {
     val c = Oc.c
     val name = Graph.prefs.userName.trim().substringBefore(' ')
     Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (Oc.look.id == "cloud") { if (Graph.prefs.mascotOn) PixelCloud(Modifier.size(width = 124.dp, height = 84.dp), watching = typing) }
+        if (Oc.look.id == "cloud") { if (Graph.prefs.mascotOn) AmbientMark(Modifier.size(width = 124.dp, height = 84.dp), watching = typing) }
         else KimiBall(Modifier.size(88.dp))
         Spacer(Modifier.height(22.dp))
         // WideCode: a new greeting every time

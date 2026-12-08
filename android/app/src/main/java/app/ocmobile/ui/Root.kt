@@ -170,7 +170,7 @@ private fun ReplyBanner() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(34.dp).clip(CircleShape).background(c.text.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
-                    if (Oc.look.id == "cloud") app.ocmobile.ui.components.MiniCloudIcon(20.dp) else Ico(Ic.Chat, size = 18.dp)
+                    if (Oc.look.id == "cloud") app.ocmobile.ui.components.MiniMark(20.dp) else Ico(Ic.Chat, size = 18.dp)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -253,8 +253,8 @@ private fun Shell(rt: RuntimeState) {
     ModalNavigationDrawer(
         drawerState = drawer,
         // the swipe opens the drawer only on the home screen and in a chat (elsewhere it would fight with
-        // scrolling, pages and back); while a finger is on the mascot it doesn't either: it's being petted and pulled
-        gesturesEnabled = drawer.isOpen || (drawerSwipe(nav.current) && !app.ocmobile.ui.components.MascotGrab.held),
+        // scrolling, pages and back)
+        gesturesEnabled = drawer.isOpen || drawerSwipe(nav.current),
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = c.bg, drawerShape = RectangleShape, windowInsets = WindowInsets(0), modifier = Modifier.fillMaxWidth(DRAWER_WIDTH)) {
                 DrawerContent(nav, shown = drawer.targetValue == DrawerValue.Open) { scope.launch { drawer.close() } }

@@ -414,7 +414,7 @@ private fun ReasoningBlock(p: Part) {
     var open by remember { mutableStateOf(false) }
     Column {
         Row(Modifier.clip(Oc.round(10.dp)).clickable { open = !open }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (Oc.look.id == "cloud") app.ocmobile.ui.components.MiniCloudIcon(16.dp) else Ico(Ic.Cloud, tint = c.textDim, size = 16.dp)
+            if (Oc.look.id == "cloud") app.ocmobile.ui.components.MiniMark(16.dp) else Ico(Ic.Cloud, tint = c.textDim, size = 16.dp)
             Spacer(Modifier.width(8.dp))
             Txt("Thinking", size = 14.sp, color = c.textDim)
             Spacer(Modifier.width(4.dp))

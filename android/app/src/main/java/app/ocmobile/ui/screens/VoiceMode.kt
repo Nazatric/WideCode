@@ -201,7 +201,7 @@ fun VoiceMode(sessionId: String?, forceCloud: Boolean = false, onClose: (String?
                         }
                     })
                     // the cloud talks with you: it watches while you speak, thinks while the agent works, smiles while it answers
-                    if (cloud) app.ocmobile.ui.components.PixelCloud(
+                    if (cloud) app.ocmobile.ui.components.AmbientMark(
                         Modifier.size(width = 104.dp, height = 72.dp), thinking = talk == Talk.Thinking, interactive = false,
                         watching = talk == Talk.Listening, cue = talk,
                     )

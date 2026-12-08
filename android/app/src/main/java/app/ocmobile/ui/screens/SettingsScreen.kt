@@ -249,7 +249,7 @@ fun CapabilitiesScreen(nav: Nav) {
             }
             // WideCode: the empty space under the list gets a small cloud with a hint
             if (Oc.look.id == "cloud") Column(Modifier.fillMaxWidth().padding(top = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                app.ocmobile.ui.components.MiniCloudIcon(56.dp)
+                app.ocmobile.ui.components.MiniMark(56.dp)
                 Spacer(Modifier.height(14.dp))
                 Txt("Start with Model: the rest can wait.", size = 15.sp, color = c.textDim)
             }

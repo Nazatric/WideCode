@@ -123,7 +123,7 @@ val String.kimiLike: Boolean get() = this == "kimi" || this == "cloud"
 @androidx.compose.runtime.Composable
 fun androidx.compose.ui.Modifier.screenBackdrop(variant: String): androidx.compose.ui.Modifier {
     val c = Oc.c
-    if (Oc.look.id == "cloud" && Looks.classic) return with(app.ocmobile.ui.components.CloudBackdrop) { backdrop(c.bg, c.isDark, variant, topOnly = false) }
+    if (Oc.look.id == "cloud" && Looks.classic) return with(app.ocmobile.ui.components.MarkBackdrop) { backdrop(c.bg, c.isDark, variant, topOnly = false) }
     return this.background(c.bg)
 }
 
@@ -150,8 +150,8 @@ fun androidx.compose.ui.Modifier.lookBackdrop(home: Boolean = false): androidx.c
             return this.background(c.bg).drawBehind { coverImage(img); drawRect(c.bg.copy(alpha = dim)) }
         }
     }
-    // WideCode: on home and in chat the clouds are only at the top, the input area stays clean
-    if (Oc.look.id == "cloud" && Looks.classic) return with(app.ocmobile.ui.components.CloudBackdrop) { backdrop(c.bg, c.isDark, if (home) "home" else "chat", topOnly = true) }
+    // WideCode: on home and in chat the grid is only at the top, the input area stays clean
+    if (Oc.look.id == "cloud" && Looks.classic) return with(app.ocmobile.ui.components.MarkBackdrop) { backdrop(c.bg, c.isDark, if (home) "home" else "chat", topOnly = true) }
     return this.background(c.bg)
 }
 

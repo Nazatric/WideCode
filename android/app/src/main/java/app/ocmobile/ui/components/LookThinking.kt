@@ -62,7 +62,7 @@ internal fun lookThinking(work: Work, modifier: Modifier): Boolean {
         "terminal" -> TerminalThinking(work, modifier)
         "chatgpt" -> ChatGptThinking(work, modifier)
         "kimi" -> KimiThinking(work, modifier)
-        "cloud" -> CloudThinking(work, modifier)
+        "cloud" -> MarkThinking(work, modifier)
         else -> return false
     }
     return true

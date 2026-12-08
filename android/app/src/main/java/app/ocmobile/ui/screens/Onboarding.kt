@@ -410,7 +410,7 @@ private fun TourStep(i: Int) {
             }
         }
         Spacer(Modifier.height(26.dp))
-        app.ocmobile.ui.components.PixelCloud(Modifier.size(width = 190.dp, height = 130.dp), cue = i)
+        app.ocmobile.ui.components.AmbientMark(Modifier.size(width = 190.dp, height = 130.dp), cue = i)
         Spacer(Modifier.height(30.dp))
         Appear(shown, 2) { Txt(page.note, size = 16.sp, color = c.textDim, lineHeight = 23.sp, align = TextAlign.Center) }
         Spacer(Modifier.height(22.dp))
@@ -555,7 +555,7 @@ private fun EnterCloud(onDone: () -> Unit) {
                 // dive into the left eye
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.39f, 0.52f)
             }) {
-                app.ocmobile.ui.components.PixelCloud(Modifier.size(width = 220.dp, height = 150.dp), interactive = false, cue = "enter")
+                app.ocmobile.ui.components.AmbientMark(Modifier.size(width = 220.dp, height = 150.dp), interactive = false, cue = "enter")
             }
         }
     }

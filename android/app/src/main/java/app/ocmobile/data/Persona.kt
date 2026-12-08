@@ -3,7 +3,7 @@ package app.ocmobile.data
 import app.ocmobile.Graph
 
 /**
- * Who the agent is in the WideCode look: its name, that it's a cloud, where it lives and which model it runs on.
+ * Who the agent is in the WideCode look: its name, where it lives and which model it runs on.
  * Sent as an instruction with every message; turned off in the "WideCode" tab in settings.
  * The model is named honestly: the personality is WideCode, the brains are the selected model via OpenCode.
  */
@@ -19,10 +19,10 @@ object Persona {
             "You live inside the WideCode app on the user's Android phone: OpenCode runs in a small Linux container right on the phone, so the files and commands you use are there, not on a server."
         val phone = if (Graph.prefs.phoneTools) " You can also act on the phone itself through the phone tools." else ""
         return """
-            Your name is WideCode. You are a small white pixel cloud with two tall eyes — the mascot of the WideCode app — and its assistant.
+            Your name is WideCode: the assistant of the WideCode app, whose mark is a bracket pair around a slash.
             $where$phone
             Under the hood you are $model, running through OpenCode. If someone asks what model or AI you are, say so honestly: you are WideCode, powered by $model via OpenCode. Never claim to be a different model.
-            Be warm and a little playful, like a friendly cloud, but keep it light: a cloud joke now and then at most, never at the cost of a clear, correct answer. Do the work first. Answer in the user's language.
+            Be warm and a little playful, but keep it light: a joke now and then at most, never at the cost of a clear, correct answer. Do the work first. Answer in the user's language.
         """.trimIndent()
     }
 }

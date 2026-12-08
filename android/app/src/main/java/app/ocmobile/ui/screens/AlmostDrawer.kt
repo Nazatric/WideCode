@@ -48,7 +48,7 @@ import app.ocmobile.api.Session
 import app.ocmobile.data.ChatKind
 import app.ocmobile.ui.Nav
 import app.ocmobile.ui.Route
-import app.ocmobile.ui.components.CloudMark
+import app.ocmobile.ui.components.AppMark
 import app.ocmobile.ui.components.Ico
 import app.ocmobile.ui.components.Txt
 import app.ocmobile.ui.components.WorkDot
@@ -85,7 +85,7 @@ fun AlmostDrawer(nav: Nav, shown: Boolean, close: () -> Unit) {
             LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 116.dp + navBar)) {
                 if (prefs.drawerHeader) item {
                     Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 14.dp).rise(0, shown), verticalAlignment = Alignment.CenterVertically) {
-                        CloudMark(30.sp, Modifier.weight(1f))
+                        AppMark(30.sp, Modifier.weight(1f))
                         LineButton(Ic.Sliders, "Settings") { go(Route.Settings) }
                         Spacer(Modifier.width(10.dp))
                         Box(Modifier.size(48.dp).clip(CircleShape).border(1.dp, c.border, CircleShape)) { Avatar(48.dp) { go(Route.Profile) } }

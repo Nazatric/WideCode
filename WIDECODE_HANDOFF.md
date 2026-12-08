@@ -33,9 +33,9 @@ engine/                      fork of anomalyco/opencode v2 (`dev`), pruned, plus
 ## Commits
 
 ```
-7898508 feat(engine): relay every recovery decision onto the bus
-29cb35c feat(android): a vector code mark replaces the cloud launcher icon
-cb9137c feat(engine): publish the retry decisions the runner already makes
+74ea045 feat(engine): relay every recovery decision onto the bus
+29cb35c feat(android): a vector code mark instead of the cloud bitmap
+cb9137c feat(core): publish the recovery decision from the retry path
 d63769a docs: WIDECODE_HANDOFF.md
 f752bd9 ci(android): upload the APK from the path it is actually written to
 c9f17b3 fix(ci): no FORCE_COLOR for spawned children; restore the Flow import

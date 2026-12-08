@@ -34,6 +34,7 @@ import { SessionExecution } from "../execution.js"
 import { SessionHistory } from "../history.js"
 import { SessionMessage } from "../message.js"
 import { SessionSchema } from "../schema.js"
+import { RecoveryReconcile } from "../../recovery/reconcile.js"
 import { SessionStore } from "../store.js"
 import { SessionInboxTable, SessionPartTable } from "../sql.js"
 import { ShellResult } from "../../shell/result.js"
@@ -123,6 +124,9 @@ export const layer = (options?: Options) =>
       const repl = yield* CodeModeRepl.Service
       const db = (yield* Database.Service).db
       const scope = yield* Effect.scope
+      // Looked up rather than required: the reconciler is only in the graph where the recovery engine is, and a
+      // harness that builds this layer by hand still gets a restart sweep.
+      const reconciler = yield* Effect.serviceOption(RecoveryReconcile.Service)
       const maxAttempts = options?.maxAttempts ?? DEFAULT_MAX_ATTEMPTS
 
       const wake = Effect.fnUntraced(function* (sessionID: SessionSchema.ID) {
@@ -162,6 +166,16 @@ export const layer = (options?: Options) =>
           metadata: { notice: "restart" },
         })
         return true
+      })
+
+      /**
+       * Releases an interrupted turn: charges its resume budget, tells the model why it is being asked to continue, and
+       * starts it. Shared by the claim sweep and the recovery-row sweep, so a step resumed from SQLite obeys the same
+       * budget and gets the same notice as one resumed from its claim.
+       */
+      const release = Effect.fnUntraced(function* (sessionID: SessionSchema.ID) {
+        if (!(yield* prepareResume(sessionID))) return
+        yield* execution.resume(sessionID, { continued: true }).pipe(Effect.ignore, Effect.forkIn(scope))
       })
 
       const restartMessage = (background: Job.Background, recovery: Exclude<Job.Recovery, { kind: "subagent" }>) => {
@@ -1395,6 +1409,37 @@ export const layer = (options?: Options) =>
             { concurrency: "unbounded", discard: true },
           )
 
+          // A step that was killed mid-recovery left its place in SQLite: the target it had moved to, the targets it
+          // already burned, and the backoff it was waiting out. With the claim sweep done, that row can release the
+          // session on the target it had already moved to instead of starting the turn on the model that failed.
+          if (Option.isSome(reconciler)) {
+            yield* reconciler.value
+              .reconcileOnBoot({
+                resume: (state) =>
+                  release(SessionSchema.ID.make(state.sessionID)).pipe(
+                    Effect.catchCause((cause) =>
+                      Effect.logWarning("failed to resume a step from its recovery row", {
+                        sessionID: state.sessionID,
+                        cause,
+                      }),
+                    ),
+                  ),
+              })
+              .pipe(
+                Effect.tap((result) =>
+                  result.resumed.length === 0 && result.paused.length === 0 && result.expired.length === 0
+                    ? Effect.void
+                    : Effect.logInfo("recovery reconciled on boot", {
+                        resumed: result.resumed.length,
+                        paused: result.paused.length,
+                        expired: result.expired.length,
+                      }),
+                ),
+                Effect.catchCause((cause) => Effect.logWarning("recovery reconcile failed", { cause })),
+                Effect.forkIn(scope),
+              )
+          }
+
           // Start children only now: their settlement reports wake parents, so the parent's
           // restart budget must already be charged. SessionExecution's settle hook owns the
           // report, so no jobs.wait observer is needed.
@@ -1420,6 +1465,8 @@ export const node = makeGlobalNode({
   deps: [
     SessionStore.node,
     SessionExecution.node,
+    // The boot sweep also releases steps from their durable recovery rows.
+    RecoveryReconcile.node,
     Bus.node,
     CodeModeRepl.node,
     Job.node,

@@ -18,7 +18,6 @@ import { RecoveryFallback } from "../../recovery/fallback.js"
 import { RecoveryHealth } from "../../recovery/health.js"
 import { RecoveryStore } from "../../recovery/store.js"
 import { RecoveryAuth } from "../../recovery/auth-recovery.js"
-import { attemptsBudget } from "../../recovery/orchestrator.js"
 import { RecoveryNetwork } from "../../recovery/network.js"
 import { RecoveryPolicyState } from "../../recovery/policy.js"
 
@@ -153,30 +152,56 @@ const failover = (input: {
  */
 export type Learn = (target: RecoverySchema.Target) => Effect.Effect<RecoveryFallback.ModelCapability | undefined>
 
+/**
+ * The recovery engine's own services.
+ *
+ * They are handed in rather than looked up: an effect only sees services its layer *required*, so a service a step
+ * merely looked for at run time was never in its context — the whole recovery branch was inert in the server while its
+ * own tests, which provide the layers directly, stayed green.
+ */
+export interface Services {
+  readonly policy: RecoveryPolicyState.Interface
+  readonly network?: RecoveryNetwork.Interface
+  readonly health?: RecoveryHealth.Interface
+  readonly store?: RecoveryStore.Interface
+  readonly auth?: RecoveryAuth.Interface
+}
+
 export const policy = (
   sessionID: SessionSchema.ID,
   observe: Observe = () => Effect.void,
   learn?: Learn,
   /** Targets an earlier process already left behind, so a resumed step does not walk back into one. */
   resumed: ReadonlyArray<RecoverySchema.Target> = [],
+  provided?: Partial<Services>,
 ) =>
   Effect.gen(function* () {
     const decide = yield* ModelRetry.policy
     // WideCode: the hardcoded retry allowance is only the fallback. When the recovery engine is in the graph, its policy
     // owns the per-class attempt ceiling, and a device that is offline pauses the loop instead of burning attempts.
-    const recovery = yield* Effect.serviceOption(RecoveryPolicyState.Service)
-    const network = yield* Effect.serviceOption(RecoveryNetwork.Service)
+    const recovery =
+      provided?.policy !== undefined
+        ? Option.some(provided.policy)
+        : yield* Effect.serviceOption(RecoveryPolicyState.Service)
+    const network =
+      provided?.network !== undefined
+        ? Option.some(provided.network)
+        : yield* Effect.serviceOption(RecoveryNetwork.Service)
     const hooks = yield* Effect.serviceOption(PluginHooks.Service)
-    const health = yield* Effect.serviceOption(RecoveryHealth.Service)
-    const auth = yield* Effect.serviceOption(RecoveryAuth.Service)
+    const health =
+      provided?.health !== undefined
+        ? Option.some(provided.health)
+        : yield* Effect.serviceOption(RecoveryHealth.Service)
+    const auth =
+      provided?.auth !== undefined ? Option.some(provided.auth) : yield* Effect.serviceOption(RecoveryAuth.Service)
     // Targets this step has already left behind; a step never ping-pongs back to one it gave up on.
     const visited: Array<RecoverySchema.Target> = [...resumed]
-    const store = yield* Effect.serviceOption(RecoveryStore.Service)
+    const store =
+      provided?.store !== undefined
+        ? Option.some(provided.store)
+        : yield* Effect.serviceOption(RecoveryStore.Service)
     // The first target this policy ever saw is the step's original, and the one a resume returns to.
     let original: RecoverySchema.Target | undefined
-    // Attempts are budgeted per target, so a step that moves on gets that target's fresh allowance rather than
-    // inheriting the number of attempts the previous one burned.
-    const perTarget = new Map<string, number>()
     /** Writes the step's place in recovery, so an Android kill cannot lose which target it moved to. */
     const remember = (
       target: RecoverySchema.Target,
@@ -256,83 +281,89 @@ export const policy = (
           return { retry: false as const }
         }
 
-        if (!next) return { retry: false as const }
-
-        if (engine !== undefined && settings?.enabled === true && classified !== undefined) {
-          // Narrowed once, so the capability lookup below closes over a defined engine.
+        // `decide` answers with an attempt and a delay either way; `retry` is whether it would try again.
+        if (next?.retry === true) {
+          // The provider policy still has allowance for this target, and its schedule is the shipped retry contract:
+          // recovery observes it and never truncates it. Failover starts where that policy gives up.
+          if (classified !== undefined) {
+            const now = yield* Clock.currentTimeMillis
+            yield* observe({
+              failureClass: classified.failureClass,
+              message: classified.message,
+              attempt: next.attempt,
+              kind: "retry_scheduled",
+              wakeAtMs: now + next.delay,
+            })
+          }
+        } else if (engine !== undefined && settings?.enabled === true && classified !== undefined) {
+          // The provider policy is done with this target. Another authorized target may still serve the step.
           const recovering = engine
           const observation = {
             failureClass: classified.failureClass,
             message: classified.message,
-            attempt: next.attempt,
+            attempt: 1,
           }
           if (!online && Option.isSome(network)) {
             yield* observe({ ...observation, kind: "paused_offline" })
             yield* network.value.waitOnline
           }
-          // The class decides the ceiling: a burst throttle gets several tries, an auth failure gets one.
-          const spent = (perTarget.get(RecoverySchema.targetKey(target)) ?? 0) + 1
-          perTarget.set(RecoverySchema.targetKey(target), spent)
-          if (spent >= attemptsBudget(settings, classified.failureClass)) {
-            // This target is spent, but another authorized one may still serve the step.
-            const switched = yield* failover({
-              policy: settings,
-              current: target,
-              failure: classified,
-              requirement: input.requirement,
-              online,
-              sessionID,
-              step: input.step,
-              hooks,
-              capabilities: (target) =>
-                Effect.gen(function* () {
-                  const known = yield* recovering.capabilitiesFor(target)
-                  if (known !== undefined || learn === undefined) return known
-                  const described = yield* learn(target).pipe(Effect.orElseSucceed(() => undefined))
-                  // Remember it: the resolver runs again on every decision, and the API reports the same record.
-                  if (described !== undefined) yield* recovering.registerCapabilities(target, described)
-                  return described
-                }),
-              allow: Option.isSome(health) ? health.value.allow : () => Effect.succeed(true),
-              visited,
-            })
-            if (switched !== undefined) {
-              yield* remember(switched, { phase: "SWITCHING_TARGET" }, next.attempt)
-              yield* observe({ ...observation, kind: "model_switched", from: target, target: switched })
-              return { retry: true as const, attempt: next.attempt, delay: 0, switchTo: switched }
-            }
-            const terminal =
-              classified.failureClass === "AUTH_TERMINAL" || classified.failureClass === "BILLING_OR_HARD_QUOTA"
-            // A step that ended for a human or for good leaves that behind for the boot reconciler to read.
-            yield* remember(
-              target,
-              { phase: terminal ? "PAUSED_NEEDS_USER" : "EXHAUSTED", lastError: classified },
-              next.attempt,
-            )
-            yield* observe({ ...observation, kind: terminal ? "auth_required" : "exhausted" })
-            return { retry: false as const }
+          const switched = yield* failover({
+            policy: settings,
+            current: target,
+            failure: classified,
+            requirement: input.requirement,
+            online,
+            sessionID,
+            step: input.step,
+            hooks,
+            capabilities: (target) =>
+              Effect.gen(function* () {
+                const known = yield* recovering.capabilitiesFor(target)
+                if (known !== undefined || learn === undefined) return known
+                const described = yield* learn(target).pipe(Effect.orElseSucceed(() => undefined))
+                // Remember it: the resolver runs again on every decision, and the API reports the same record.
+                if (described !== undefined) yield* recovering.registerCapabilities(target, described)
+                return described
+              }),
+            allow: Option.isSome(health) ? health.value.allow : () => Effect.succeed(true),
+            visited,
+          })
+          if (switched !== undefined) {
+            yield* remember(switched, { phase: "SWITCHING_TARGET" }, 1)
+            yield* observe({ failureClass: classified.failureClass, message: classified.message, attempt: 1, kind: "model_switched", from: target, target: switched })
+            return { retry: true as const, attempt: 1, delay: 0, switchTo: switched }
           }
-          if (next.retry) {
-            const now = yield* Clock.currentTimeMillis
-            yield* observe({ ...observation, kind: "retry_scheduled", wakeAtMs: now + next.delay })
-          }
+          // Nowhere else to go: the step ends here, with the class that ended it on the row a restart reads. Extra
+          // attempts on the same target are the provider policy's business — recovery only ever changes the target.
+          const terminal =
+            classified.failureClass === "AUTH_TERMINAL" || classified.failureClass === "BILLING_OR_HARD_QUOTA"
+          yield* remember(
+            target,
+            { phase: terminal ? "PAUSED_NEEDS_USER" : "EXHAUSTED", lastError: classified },
+            1,
+          )
+          yield* observe({ failureClass: classified.failureClass, message: classified.message, attempt: 1, kind: terminal ? "auth_required" : "exhausted" })
+          // Fall through: a `session.retry` hook still gets the last word on a step recovery gave up on.
         }
-
+        // The hook is the last word on a proposal the provider policy made; with no proposal at all there is nothing
+        // for it to overrule, and the step has already ended above.
+        if (next === undefined) return { retry: false as const }
+        const proposal = next
         const event: PluginHooks.Domains["session"]["retry"] = {
           sessionID,
           agent: input.agent,
           model: input.model,
           error: input.error,
-          attempt: next.attempt,
-          decision: next.retry ? { retry: true, delay: next.delay } : { retry: false },
+          attempt: proposal.attempt,
+          decision: proposal.retry ? { retry: true, delay: proposal.delay } : { retry: false },
         }
         yield* input.hook(event)
         if (!event.decision.retry) return event.decision
         const normalized =
           Number.isFinite(event.decision.delay) && event.decision.delay >= 0
             ? Math.ceil(event.decision.delay)
-            : next.delay
-        return { retry: true as const, attempt: next.attempt, delay: normalized }
+            : proposal.delay
+        return { retry: true as const, attempt: proposal.attempt, delay: normalized }
       })
   })
 
@@ -341,6 +372,7 @@ export const make = (
   sessionID: SessionSchema.ID,
   learn?: Learn,
   resumed: ReadonlyArray<RecoverySchema.Target> = [],
+  services?: Partial<Services>,
 ) =>
   Effect.gen(function* () {
     // The durable state and the phone both learn about a decision here, once, at the moment it is taken.
@@ -381,7 +413,7 @@ export const make = (
           message: observation.message,
         })
       })
-    const decide = yield* policy(sessionID, observe, learn, resumed)
+    const decide = yield* policy(sessionID, observe, learn, resumed, services)
     const wait = (input: {
       readonly decision: Decision
       readonly assistantMessageID: SessionMessage.ID
@@ -401,7 +433,10 @@ export const make = (
       })
     // The step finished (or the turn ended it): nothing is left for a restart to resume.
     const settle: Effect.Effect<void> = Effect.gen(function* () {
-      const store = yield* Effect.serviceOption(RecoveryStore.Service)
+      const store =
+        services?.store !== undefined
+          ? Option.some(services.store)
+          : yield* Effect.serviceOption(RecoveryStore.Service)
       if (Option.isSome(store)) yield* store.value.deleteSession(sessionID)
     })
     return { decide, wait, settle }

@@ -2,7 +2,7 @@ export * as SessionRunnerLLM from "./llm.js"
 
 import { Message } from "@opencode/ai/effect"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
-import { Cause, Effect, Exit, FiberMap, Layer, Option } from "effect"
+import { Cause, Effect, Exit, FiberMap, Layer } from "effect"
 import { Database } from "../../database/database.js"
 import { Bus } from "../../bus.js"
 import { CodeModeAgents } from "../../codemode/agents.js"
@@ -42,6 +42,10 @@ import { Provider } from "@opencode/schema/provider"
 import { ModelResolver } from "../../model-resolver.js"
 import { RecoveryCapabilities } from "../../recovery/capabilities.js"
 import { RecoveryStore } from "../../recovery/store.js"
+import { RecoveryPolicyState } from "../../recovery/policy.js"
+import { RecoveryNetwork } from "../../recovery/network.js"
+import { RecoveryHealth } from "../../recovery/health.js"
+import { RecoveryAuth } from "../../recovery/auth-recovery.js"
 import { Integration } from "../../integration.js"
 import { Provider as ProviderService } from "../../provider.js"
 import { SessionRunnerRetry } from "./retry.js"
@@ -89,6 +93,13 @@ const layer = Layer.effect(
     const mediaLimits = yield* MediaLimit.Service
     const signatures = yield* ThinkingSignature.Service
     const resolver = yield* ModelResolver.Service
+    // Required, not optional: a service a layer only looks up at run time is never in its context, so the recovery
+    // engine's services are resolved here and handed to the retry policy instead.
+    const recovery = yield* RecoveryStore.Service
+    const recoveryPolicy = yield* RecoveryPolicyState.Service
+    const recoveryNetwork = yield* RecoveryNetwork.Service
+    const recoveryHealth = yield* RecoveryHealth.Service
+    const recoveryAuth = yield* RecoveryAuth.Service
     const integrations = yield* Integration.Service
     const providers = yield* ProviderService.Service
     // Title generation starts once input is visible and must not delay model execution.
@@ -328,12 +339,20 @@ const layer = Layer.effect(
       let assistantMessageID = SessionMessage.ID.create()
       // A step that was interrupted mid-recovery (an Android kill, a crash) resumes on the target it had moved to,
       // with the targets it already left behind still out of bounds.
-      const resumed = yield* Effect.serviceOption(RecoveryStore.Service).pipe(
-        Effect.flatMap((recovery) =>
-          Option.isSome(recovery) ? recovery.value.getSession(sessionID) : Effect.succeed(undefined),
-        ),
+      const resumed = yield* recovery.getSession(sessionID)
+      const retry = yield* SessionRunnerRetry.make(
+        bus,
+        sessionID,
+        describeTarget,
+        resumed?.visitedTargets ?? [],
+        {
+          policy: recoveryPolicy,
+          network: recoveryNetwork,
+          health: recoveryHealth,
+          store: recovery,
+          auth: recoveryAuth,
+        },
       )
-      const retry = yield* SessionRunnerRetry.make(bus, sessionID, describeTarget, resumed?.visitedTargets ?? [])
       let initial: SessionContext.Loaded | undefined = first
       let recoverOverflow = true
       let mediaRecoveries = MAX_MEDIA_RECOVERIES
@@ -654,6 +673,12 @@ export const node = makeLocationNode({
     // The failing model's credential is renewed through its provider's active OAuth connection.
     ProviderService.node,
     Integration.node,
+    // The step's durable place in recovery: read on start, written on every decision, cleared when it finishes.
+    RecoveryStore.node,
+    RecoveryPolicyState.node,
+    RecoveryNetwork.node,
+    RecoveryHealth.node,
+    RecoveryAuth.node,
     Snapshot.node,
     PersistentPty.node,
     ServerHandoff.node,

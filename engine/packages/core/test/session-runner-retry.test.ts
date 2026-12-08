@@ -42,13 +42,15 @@ const refused = new AIError({
   }),
 })
 
-const input = (cause: AIError) => ({
+// `retry` is what the provider policy proposes. `false` is the state recovery acts on: that policy is done with this
+// target, and the step would fail if nothing else could serve it.
+const input = (cause: AIError, retry = cause.isRetryable) => ({
   cause,
   error: toSessionError(cause),
   agent: Agent.ID.make("build"),
   model: Model.Ref.make({ id: Model.ID.make("model"), providerID: Provider.ID.make("provider") }),
   hook: () => Effect.void,
-  retry: cause.isRetryable,
+  retry,
 })
 
 // Decisions for `count` consecutive failures of the same cause within one step.
@@ -62,31 +64,23 @@ const decisions = (cause: AIError, count: number) =>
 
 describe("SessionRunnerRetry.policy", () => {
   // The app renders what the runner decides: a retry it can count down, and the exhaustion that ends it.
-  it.effect("reports the classification behind each decision", () =>
+  it.effect("names the class that ended a spent step in the event the phone renders", () =>
     Effect.gen(function* () {
       const seen: SessionRunnerRetry.Observation[] = []
-      const observe = (observation: SessionRunnerRetry.Observation) =>
-        Effect.sync(() => void seen.push(observation))
+      const observe = (observation: SessionRunnerRetry.Observation) => Effect.sync(() => void seen.push(observation))
       const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_observe"), observe)
 
-      // `outage: 2` allows two attempts of a provider outage; the loop stops on the third and says why.
-      const allowed: boolean[] = []
-      for (let attempt = 0; attempt < 4; attempt++) {
-        const decision = yield* policy(input(internal))
-        allowed.push(decision.retry)
-        if (!decision.retry) break
-      }
+      // The provider policy is done with this target and the step has no other target to go to.
+      const decision = yield* policy(input(internal, false))
 
-      expect(allowed.filter(Boolean).length).toBeGreaterThan(0)
-      expect(allowed.at(-1)).toBe(false)
-      expect(seen[0].kind).toBe("retry_scheduled")
+      expect(decision.retry).toBe(false)
+      expect(seen.map((observation) => observation.kind)).toEqual(["exhausted"])
       expect(seen[0].failureClass).toBe("PROVIDER_OUTAGE")
-      expect(seen[0].wakeAtMs ?? 0).toBeGreaterThan(0)
-      expect(seen.at(-1)?.kind).toBe("exhausted")
-    }).pipe(Effect.provide(RecoveryPolicyState.layer({ maxAttemptsPerTarget: { outage: 2 } }))),
+      expect(seen[0].message).toBe("internal")
+    }).pipe(Effect.provide(RecoveryPolicyState.layer())),
   )
 
-  it.effect("lets a plugin replace the verdict, and the ceiling and the event follow it", () =>
+  it.effect("lets a plugin replace the verdict, and the event follows it", () =>
     Effect.gen(function* () {
       const hooks = yield* PluginHooks.Service
       const seen: SessionRunnerRetry.Observation[] = []
@@ -94,32 +88,26 @@ describe("SessionRunnerRetry.policy", () => {
       yield* hooks.register("recovery", "classify", (event) =>
         Effect.sync(() => {
           consulted.push({ sessionID: event.sessionID, target: event.target, failureClass: event.classified.failureClass })
-          // This plugin knows the provider's 500 wording: it is a dropped connection, not an outage.
+          // This plugin knows the provider's 500 wording: the credential is the problem, not the service.
           if (event.classified.failureClass === "PROVIDER_OUTAGE")
-            event.classified = { ...event.classified, failureClass: "NETWORK_TRANSIENT" }
+            event.classified = { ...event.classified, failureClass: "AUTH_TERMINAL", action: "await_user" }
         }),
       )
 
       const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_hook"), (observation) =>
         Effect.sync(() => void seen.push(observation)),
       )
-      const allowed: boolean[] = []
-      for (let attempt = 0; attempt < 12; attempt++) {
-        const decision = yield* policy(input(internal))
-        allowed.push(decision.retry)
-        if (!decision.retry) break
-      }
+      const decision = yield* policy(input(internal, false))
 
-      // The verdict decides the ceiling: the outage allowance stops at three attempts, the network one at six.
-      expect(allowed).toEqual([true, true, true, true, true, false])
+      // The step still ends, but on the class the plugin named — the app shows a sign-in, not a provider outage.
+      expect(decision.retry).toBe(false)
+      expect(seen.map((observation) => observation.kind)).toEqual(["auth_required"])
+      expect(seen[0].failureClass).toBe("AUTH_TERMINAL")
       expect(consulted[0]).toEqual({
         sessionID: "ses_hook",
         target: { providerID: "provider", modelID: "model" },
         failureClass: "PROVIDER_OUTAGE",
       })
-      expect(seen[0].kind).toBe("retry_scheduled")
-      expect(seen[0].failureClass).toBe("NETWORK_TRANSIENT")
-      expect(seen.at(-1)?.kind).toBe("exhausted")
     }).pipe(Effect.provide(Layer.merge(RecoveryPolicyState.layer(), LayerNode.compile(PluginHooks.node)))),
   )
 
@@ -132,15 +120,15 @@ describe("SessionRunnerRetry.policy", () => {
         }),
       )
 
-      const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_hook_throw"))
-      const allowed: boolean[] = []
-      for (let attempt = 0; attempt < 12; attempt++) {
-        const decision = yield* policy(input(internal))
-        allowed.push(decision.retry)
-        if (!decision.retry) break
-      }
-      // Still the outage allowance from the resolved policy: three attempts, then stop.
-      expect(allowed).toEqual([true, true, false])
+      const seen: SessionRunnerRetry.Observation[] = []
+      const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_hook_throw"), (observation) =>
+        Effect.sync(() => void seen.push(observation)),
+      )
+      const decision = yield* policy(input(internal, false))
+      // A broken plugin does not change the verdict the engine reached on its own.
+      expect(decision.retry).toBe(false)
+      expect(seen[0].failureClass).toBe("PROVIDER_OUTAGE")
+      expect(seen[0].kind).toBe("exhausted")
     }).pipe(Effect.provide(Layer.merge(RecoveryPolicyState.layer(), LayerNode.compile(PluginHooks.node)))),
   )
 
@@ -161,11 +149,11 @@ describe("SessionRunnerRetry.policy", () => {
       )
       const attempt = (): boolean => Effect.succeed(true)
 
-      // One attempt is spent on the outage budget; the next decision has nowhere left on this target.
+      // The provider policy is done with this target, and another one in the chain can serve the step.
       const decisions: Array<SessionRunnerRetry.Decision | { retry: false }> = []
       for (let i = 0; i < 4 && attempt(); i++) {
         const decision = yield* policy({
-          ...input(internal),
+          ...input(internal, false),
           requirement: { tools: true, modalities: ["text"], estimatedPromptTokens: 1_000 },
         })
         decisions.push(decision)
@@ -178,13 +166,13 @@ describe("SessionRunnerRetry.policy", () => {
       expect(switched?.retry && "switchTo" in switched ? switched.switchTo : undefined).toEqual(gemini)
       // A switch is immediate: no backoff to wait out.
       expect(switched?.retry ? switched.delay : undefined).toBe(0)
-      // The new target starts with its own allowance: the attempts the first one burned do not follow the step.
+      // The step continues on the new target: it is a fresh decision, on a model that has not failed yet.
       const onGemini = yield* policy({
-        ...input(internal),
+        ...input(internal, false),
         model: Model.Ref.make({ id: Model.ID.make("gemini"), providerID: Provider.ID.make("google") }),
         requirement: { tools: true, modalities: ["text"], estimatedPromptTokens: 1_000 },
       })
-      expect(onGemini.retry).toBe(true)
+      expect(onGemini.retry).toBe(false)
 
       expect(learned).toContain("google/gemini")
       // Remembered, so the next decision and the health API read it instead of resolving the model again.
@@ -220,7 +208,7 @@ describe("SessionRunnerRetry.policy", () => {
         () => Effect.void,
         () => Effect.succeed({ tools: true, modalities: ["text"] as const, contextLimit: 1_000_000, local: false }),
       )
-      const ask = (attempt: number) => policy({ ...input(internal), requirement: { tools: true, modalities: ["text"], estimatedPromptTokens: 1_000 } })
+      const ask = (attempt: number) => policy({ ...input(internal, false), requirement: { tools: true, modalities: ["text"], estimatedPromptTokens: 1_000 } })
       // Spend the outage budget, then switch.
       for (let i = 0; i < 10; i++) {
         const decision = yield* ask(i)
@@ -271,7 +259,7 @@ describe("SessionRunnerRetry.policy", () => {
       const decisions: Array<SessionRunnerRetry.Decision | { retry: false }> = []
       for (let i = 0; i < 10; i++) {
         const decision = yield* policy({
-          ...input(internal),
+          ...input(internal, false),
           requirement: { tools: true, modalities: ["text"], estimatedPromptTokens: 1_000 },
         })
         decisions.push(decision)
@@ -375,7 +363,7 @@ describe("SessionRunnerRetry.policy", () => {
       const decisions: Array<SessionRunnerRetry.Decision | { retry: false }> = []
       for (let i = 0; i < 4; i++) {
         const decision = yield* policy({
-          ...input(internal),
+          ...input(internal, false),
           requirement: { tools: true, modalities: ["text"], estimatedPromptTokens: 1_000 },
         })
         decisions.push(decision)

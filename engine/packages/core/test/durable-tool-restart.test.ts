@@ -3,7 +3,7 @@
 import { describe, expect } from "bun:test"
 import { readdir, stat } from "node:fs/promises"
 import path from "path"
-import { Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope, Stream } from "effect"
+import { Clock, Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope, Stream } from "effect"
 import type { ChildProcess } from "effect/process"
 import { AI, LanguageModel, StreamEvent, type LLMRequest } from "@opencode/ai/effect"
 import { OpenAIChat } from "@opencode/ai/internal/protocols"
@@ -27,6 +27,7 @@ import { PersistentPty } from "@opencode/core/persistent-pty"
 import { Plugin } from "@opencode/core/plugin"
 import { PluginHooks } from "@opencode/core/plugin/hooks"
 import { Provider } from "@opencode/core/provider"
+import { RecoveryNetwork, RecoveryPolicyState, RecoveryReconcile, RecoveryStore } from "@opencode/core/recovery"
 import { AbsolutePath } from "@opencode/core/schema"
 import { Session } from "@opencode/core/session"
 import { SessionRestart } from "@opencode/core/session/execution/restart"
@@ -119,6 +120,11 @@ const makeWorld = (fullCodemode = true) =>
               LocationServiceMap.node,
               SessionRestart.node,
               Job.node,
+              // The boot sweep also releases steps from their durable recovery rows.
+              RecoveryStore.node,
+              RecoveryPolicyState.node,
+              RecoveryNetwork.node,
+              RecoveryReconcile.node,
             ]),
             [
               Global.node.replace(global),
@@ -386,6 +392,66 @@ const backgroundScript = (world: World) =>
       before: yield* snapshotCount(world.cache),
     }
   })
+
+describe("a step resumed from its recovery row", () => {
+  it.live("continues the turn on boot even though no claim survived to resume it", () =>
+    Effect.gen(function* () {
+      const { llm, project, server, db } = yield* world
+      yield* llm.serve((request) => {
+        const body = JSON.stringify(request)
+        // The resumed turn: the restart notice is on the wire, so answer normally.
+        if (body.includes("server restarted")) return TestLLM.text("Done", "done")
+        // The killed turn: the response is cut off after its first delta.
+        return TestLLM.hangAfter(
+          StreamEvent.textStart({ id: "text-1" }),
+          StreamEvent.textDelta({ id: "text-1", text: "Hel" }),
+        )
+      })
+
+      const first = yield* Scope.make()
+      const one = yield* server(first)
+      const sessions = Context.get(one, Session.Service)
+      const session = yield* create(sessions, project)
+      yield* sessions.prompt({ sessionID: session.id, text: "alpha" })
+      yield* waitFor(() => assistants(sessions, session.id).pipe(Effect.map((rows) => rows.length > 0)))
+      yield* Scope.close(first, Exit.void)
+
+      const second = yield* Scope.make()
+      yield* Effect.addFinalizer(() => Scope.close(second, Exit.void))
+      const two = yield* server(second)
+      const store = Context.get(two, RecoveryStore.Service)
+      // Release the claim the way a terminal does, so the claim sweep has nothing to resume: only the row below still
+      // says a step was in flight.
+      yield* db
+        .update(SessionTable)
+        .set({ time_suspended: null, resume_attempts: 0 })
+        .where(eq(SessionTable.id, session.id))
+        .run()
+        .pipe(Effect.orDie)
+      yield* store.putSession({
+        sessionID: session.id,
+        stepID: "1",
+        originalModelRef: { providerID: "test", modelID: "restart" },
+        activeModelRef: { providerID: "test", modelID: "restart" },
+        phase: "SWITCHING_TARGET",
+        attempt: 2,
+        visitedTargets: [{ providerID: "test", modelID: "restart" }],
+        updatedAtMs: yield* Clock.currentTimeMillis,
+      })
+
+      yield* Context.get(two, SessionRestart.Service).resumeSuspendedSessions
+
+      // The turn continues, told why, and the row it resumed from is cleared once the step is done.
+      yield* waitFor(() =>
+        llm
+          .requests()
+          .pipe(Effect.map((requests) => requests.some((request) => JSON.stringify(request).includes("server restarted")))),
+      )
+      yield* waitFor(() => store.getSession(session.id).pipe(Effect.map((row) => row === undefined)))
+      expect((yield* assistants(sessions, session.id)).filter((row) => row.completed === undefined)).toEqual([])
+    }),
+  )
+})
 
 describe("durable tool calls across a graceful restart", () => {
   it.live("closes the cut-off assistant when the resumed turn is stopped before its first step event", () =>

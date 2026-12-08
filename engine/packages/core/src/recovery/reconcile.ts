@@ -22,14 +22,20 @@ export interface Result {
 }
 
 export interface Interface {
-  /** Sweeps unfinished recovery rows. Safe to call on every boot; it is idempotent. */
-  readonly reconcileOnBoot: Effect.Effect<Result>
+  /**
+   * Sweeps unfinished recovery rows. Safe to call on every boot; it is idempotent, and a call can override what
+   * releases a step, which is how the server hands the resumed row to its own restart machinery.
+   */
+  readonly reconcileOnBoot: (options?: Options) => Effect.Effect<Result>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/RecoveryReconciler") {}
 
 export interface Options {
-  /** Releases the step: in the server this is the session restart machinery, in tests a Deferred. */
+  /**
+   * Releases the step. The server passes the session restart machinery; the layer's own option is the default, so a
+   * test can observe the sweep without an execution graph.
+   */
   readonly resume?: (state: Recovery.SessionState) => Effect.Effect<void>
 }
 
@@ -42,7 +48,8 @@ export const layer = (options: Options = {}) =>
       const network = yield* RecoveryNetwork.Service
 
       return Service.of({
-        reconcileOnBoot: Effect.gen(function* () {
+        reconcileOnBoot: Effect.fn("RecoveryReconciler.reconcileOnBoot")(function* (called?: Options) {
+          const release = called?.resume ?? options.resume
           const unfinished = yield* store.unfinishedSessions
           if (unfinished.length === 0) return { resumed: [], paused: [], expired: [] }
           const settings = yield* policy.get
@@ -68,7 +75,7 @@ export const layer = (options: Options = {}) =>
             if (!(yield* network.online)) yield* network.waitOnline
             if (remaining > 0) yield* Effect.sleep(remaining)
             yield* store.putSession({ ...state, phase: "WAITING_RETRY", updatedAtMs: yield* Clock.currentTimeMillis })
-            if (options.resume) yield* options.resume(state)
+            if (release) yield* release(state)
             resumed.push({ sessionID: state.sessionID, waitedMs: remaining })
           }
 

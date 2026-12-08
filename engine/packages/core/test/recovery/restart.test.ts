@@ -111,7 +111,7 @@ describe("durable recovery state across a process kill", () => {
         // Written by the "previous process": a step paused mid-backoff one second ago.
         yield* store.putSession(state({ nextWakeAtMs: undefined, updatedAtMs: Date.now() }))
         const reconciler = yield* RecoveryReconcile.Service
-        return yield* reconciler.reconcileOnBoot
+        return yield* reconciler.reconcileOnBoot()
       }).pipe(Effect.provide(Layer.mergeAll(reconcileLayer, RecoveryStore.layer.pipe(Layer.provide(database)))), Effect.scoped)
 
       expect(result.resumed.map((entry) => entry.sessionID)).toEqual(["ses_kill"])
@@ -138,7 +138,7 @@ describe("durable recovery state across a process kill", () => {
         const store = yield* RecoveryStore.Service
         yield* store.putSession(state({ phase: "PAUSED_NEEDS_USER" }))
         const reconciler = yield* RecoveryReconcile.Service
-        return yield* reconciler.reconcileOnBoot
+        return yield* reconciler.reconcileOnBoot()
       }).pipe(Effect.provide(layer), Effect.scoped)
       expect(result.paused.map((entry) => entry.sessionID)).toEqual(["ses_kill"])
       expect(result.resumed).toEqual([])
@@ -164,7 +164,7 @@ describe("durable recovery state across a process kill", () => {
         const now = yield* Clock.currentTimeMillis
         yield* store.putSession(state({ updatedAtMs: now - 60_000, nextWakeAtMs: undefined }))
         const reconciler = yield* RecoveryReconcile.Service
-        return yield* reconciler.reconcileOnBoot
+        return yield* reconciler.reconcileOnBoot()
       }).pipe(Effect.provide(layer), Effect.scoped)
       expect(result.expired.map((entry) => entry.sessionID)).toEqual(["ses_kill"])
       expect(result.resumed).toEqual([])

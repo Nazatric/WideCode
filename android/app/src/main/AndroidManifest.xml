@@ -25,8 +25,8 @@
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:extractNativeLibs="true"
-        android:icon="@mipmap/ic_look_cloud"
-        android:roundIcon="@mipmap/ic_look_cloud"
+        android:icon="@drawable/ic_widecode"
+        android:roundIcon="@drawable/ic_widecode"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
@@ -289,13 +289,13 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- the official icon: the WideCode cloud -->
+        <!-- the default icon: the WideCode code mark, a vector, not a bitmap mascot -->
         <activity-alias
             android:name=".IconLookCloud"
             android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_look_cloud"
-            android:roundIcon="@mipmap/ic_look_cloud"
+            android:icon="@drawable/ic_widecode"
+            android:roundIcon="@drawable/ic_widecode"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>

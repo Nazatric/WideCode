@@ -81,9 +81,10 @@ them were real product bugs rather than CI noise — a schema validation throw i
    folds them).
 2. **`projector.ts` / `compaction.ts` / `execution/restart.ts`.** They should read `RecoverySessionState` so a step
    paused before an Android process kill resumes with its `visitedTargets` intact.
-3. **Mascot removal, part 2.** `CloudUi.kt` still draws the ambient pixel cloud used by chat and the launcher icon.
-   It is unreachable as a game/pet (those screens are gone), but the drawing code and the PNG mipmaps should become
-   vector drawables.
+3. **Mascot removal, part 2.** The launcher icon is now a vector (`res/drawable/ic_widecode.xml`, a bracket-and-slash
+   code mark) instead of a cloud bitmap, and the default launcher alias points at it. `CloudUi.kt` still draws the
+   ambient pixel cloud inside chat; it is unreachable as a game/pet (those screens are gone), but the drawing code
+   should be deleted and its remaining call sites replaced with the code mark.
 4. **Source package rename.** `namespace`/Kotlin packages stay `app.ocmobile` so 33k lines compile untouched;
    `applicationId` is `com.widecode.android`. A mechanical move to `com.widecode.android` (with `R` imports) is safe
    once there is a slow CI job to verify it.

@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- A bracket pair around a slash: a code mark, drawn as one crisp vector, no bitmap avatar. -->
+    <path
+        android:fillColor="#0B0B0C"
+        android:pathData="M0,0h108v108h-108z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38.5,32L24,54l14.5,22h9.2L33.4,54l14.3,-22z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M69.5,32L84,54L69.5,76h-9.2L74.6,54L60.3,32z" />
+    <path
+        android:fillColor="#7C8CF8"
+        android:pathData="M61.4,28L56.6,28L46.6,80h4.8z" />
+</vector>

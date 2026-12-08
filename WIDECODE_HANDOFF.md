@@ -135,10 +135,13 @@ them were real product bugs rather than CI noise — a schema validation throw i
    is taken: `compaction.ts` does not consult the active model's context limit from it, and the projector writes the
    session row without checking whether a resumed step is mid-recovery. Lower priority than the driver above, because
    the runner's own read covers the resume path.
-3. **Mascot removal, part 2.** The launcher icon is now a vector (`res/drawable/ic_widecode.xml`, a bracket-and-slash
-   code mark) instead of a cloud bitmap, and the default launcher alias points at it. `CloudUi.kt` still draws the
-   ambient pixel cloud inside chat; it is unreachable as a game/pet (those screens are gone), but the drawing code
-   should be deleted and its remaining call sites replaced with the code mark.
+3. **Mascot vocabulary.** The art is gone: `CloudUi.kt` (1,160 lines of pixel cloud, eyes, moods, petting, holiday
+   outfits, a pixel sky) and the floating helper clouds are replaced by `MarkUi.kt`, which draws the launcher's own
+   mark — a bracket pair around a slash — on every surface the mascot used to fill, and `HelperClouds.kt` came back as
+   `HelperPanel.kt` because only its drawing was the mascot, not its helper card and permission panel. What is left is
+   the words: `MascotLife.kt` still holds `MascotSignals` (written by the composer and the chat hub, read by nothing
+   now), the holiday outfits nobody draws, the `mascotOn`/`mascotPersona` preferences, and the `"cloud"` look id that
+   still names the default edition. Rename or delete them in one pass, once nothing renders the cloud.
 4. **Source package rename.** `namespace`/Kotlin packages stay `app.ocmobile` so 33k lines compile untouched;
    `applicationId` is `com.widecode.android`. A mechanical move to `com.widecode.android` (with `R` imports) is safe
    once there is a slow CI job to verify it.

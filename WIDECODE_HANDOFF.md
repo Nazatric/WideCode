@@ -119,17 +119,22 @@ them were real product bugs rather than CI noise — a schema validation throw i
 
 1. **Finish M3 wiring.** The event hop is done: the orchestrator's sink is attached to the server bus by
    `Recovery.node`, so every decision (retry scheduled, model switched, auth required, paused offline, exhausted,
-   resolved) already reaches the global stream the Android client folds. What is left is the loop itself:
-   `runner/llm.ts` still retries through `SessionRunnerRetry` only, so the orchestrator
-   (`RecoveryOrchestrator.execute`, which implements failover, compaction, credential refresh, and the four loop
-   ceilings and is covered by `test/recovery/orchestrator.test.ts`) is not yet what a step runs through — failover
-   itself now happens (the retry decision uses the orchestrator's resolver, its per-target budgets, and its hook), but
-   `execute` also owns things the loop still does its own way: `RecoverySessionState` is not persisted, so
-   `visitedTargets` and the active model do not survive a process kill; the orchestrator's compaction pre-flight and
-   `RecoveryAuth` single-flight refresh are not called from the loop; and a model switch lasts one step unless the
-   policy sets `pinFallbackForSession`.
-2. **`projector.ts` / `compaction.ts` / `execution/restart.ts`.** They should read `RecoverySessionState` so a step
-   paused before an Android process kill resumes with its `visitedTargets` intact.
+   resolved) already reaches the global stream the Android client folds. What is left is the driver: `runner/llm.ts`
+   still retries through `SessionRunnerRetry` rather than through `RecoveryOrchestrator.execute`, and the two now
+   implement the same decisions twice. The capabilities the loop needs are in place — failover through the
+   orchestrator's resolver and fallback chains, its per-target budgets, `recovery.classify` and
+   `recovery.beforeFallback`, the four ceilings (`chunkTimeoutMs`, `maxElapsedMsPerStep`, `fastFallbackThresholdMs`,
+   `pinFallbackForSession`), the shared breaker, `RecoveryAuth`'s single-flight refresh, and `RecoverySessionState`,
+   which the runner reads at the start of a step (`recovery.getSession`) and writes before it switches target, so a
+   step killed mid-failover resumes on the target it moved to with the abandoned targets still out of bounds. What
+   `execute` still owns and the loop does not is the compaction pre-flight before a switch to a smaller-context target;
+   the runner instead recovers an overflow after the fact through `SessionCompaction`. Closing M3 means making
+   `execute` the driver (or deleting the duplication in it) rather than adding behaviour.
+2. **`projector.ts` / `compaction.ts` / `execution/restart.ts` and `RecoverySessionState`.** `execution/restart.ts`
+   already sweeps on boot and resumes through `reconcileOnBoot`; what is left is reading the row where a *decision*
+   is taken: `compaction.ts` does not consult the active model's context limit from it, and the projector writes the
+   session row without checking whether a resumed step is mid-recovery. Lower priority than the driver above, because
+   the runner's own read covers the resume path.
 3. **Mascot removal, part 2.** The launcher icon is now a vector (`res/drawable/ic_widecode.xml`, a bracket-and-slash
    code mark) instead of a cloud bitmap, and the default launcher alias points at it. `CloudUi.kt` still draws the
    ambient pixel cloud inside chat; it is unreachable as a game/pet (those screens are gone), but the drawing code

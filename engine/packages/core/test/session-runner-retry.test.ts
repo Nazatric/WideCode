@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { AIError, AuthenticationError, HttpContext, ProviderInternalError, TransportError } from "@opencode/ai/effect"
+import { AIError, AuthenticationError, HttpContext, InvalidRequestError, ProviderInternalError, TransportError } from "@opencode/ai/effect"
 import { ModelRetry } from "@opencode/core/model-retry"
 import { Agent } from "@opencode/schema/agent"
 import { Model } from "@opencode/schema/model"
@@ -7,6 +7,7 @@ import { Provider } from "@opencode/core/provider"
 import { SessionSchema } from "@opencode/core/session/schema"
 import { PluginHooks } from "@opencode/core/plugin/hooks"
 import { RecoveryAuth, RecoveryHealth, RecoveryPolicyState, RecoveryStore } from "@opencode/core/recovery"
+import { Recovery as RecoverySchema } from "@opencode/schema/recovery"
 import { SessionRunnerRetry } from "@opencode/core/session/runner/retry"
 import { toSessionError } from "@opencode/core/session/to-session-error"
 import { Clock, Duration, Effect, Layer, Ref } from "effect"
@@ -27,6 +28,10 @@ const dnsFailure = new AIError({
     url: "https://opencode.ai/zen/v1/responses",
   }),
 })
+const invalid = new AIError({
+  reason: new InvalidRequestError({ message: "bad tool schema", http: new HttpContext({ url: "https://x", status: 400, headers: {} }) }),
+})
+
 const unauthorized = new AIError({
   reason: new AuthenticationError({
     message: "token expired",
@@ -342,6 +347,30 @@ describe("SessionRunnerRetry.policy", () => {
       expect(decisions.every((decision) => decision.retry)).toBe(true)
       expect(yield* Ref.get(calls)).toBe(1)
     }).pipe(Effect.provide(Layer.merge(RecoveryAuth.layer, RecoveryPolicyState.layer()))),
+  )
+
+  it.effect("publishes a dead target to every other step through the shared breaker", () =>
+    Effect.gen(function* () {
+      const health = yield* RecoveryHealth.Service
+      const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_health"))
+      // Three outages in a row reach the breaker's threshold, so the next step skips this target instead of
+      // re-proving it dead — the same verdict every parallel subagent reads.
+      for (let i = 0; i < 3; i++) yield* policy(input(internal, false))
+
+      const snapshot = yield* health.snapshot(RecoverySchema.targetKey({ providerID: "provider", modelID: "model" }))
+      expect(snapshot).toMatchObject({ consecutiveFailures: 3, circuitState: "OPEN", lastFailureClass: "PROVIDER_OUTAGE" })
+      expect(yield* health.allow(RecoverySchema.targetKey({ providerID: "provider", modelID: "model" }))).toBe(false)
+    }).pipe(Effect.provide(Layer.merge(RecoveryPolicyState.layer(), Layer.provide(RecoveryHealth.layer(), RecoveryStore.memory())))),
+  )
+
+  it.effect("leaves the breaker closed for a failure that says nothing about the target", () =>
+    Effect.gen(function* () {
+      const health = yield* RecoveryHealth.Service
+      const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_health_request"))
+      // A rejected request is the same failure however many times it is sent, and it is not the provider's fault.
+      yield* policy(input(invalid, false))
+      expect(yield* health.snapshot(RecoverySchema.targetKey({ providerID: "provider", modelID: "model" }))).toBeUndefined()
+    }).pipe(Effect.provide(Layer.merge(RecoveryPolicyState.layer(), Layer.provide(RecoveryHealth.layer(), RecoveryStore.memory())))),
   )
 
   it.effect("lets a plugin veto or force the fallback target", () =>

@@ -31,6 +31,11 @@ health, network, the durable row) was inert in the server while its unit tests, 
 stayed green. Anything added to the engine from here on must be threaded the same way: `RecoveryStore.node` and friends
 are deps of `SessionRunner.node`, and `runStep` passes the resolved services into `SessionRunnerRetry.make`.
 
+**Shared breaker:** every failure the runner judges to be about the target (outage, throttle, quota, model unavailable,
+terminal auth) is recorded in `RecoveryHealth`, so the next step — in this session, another one, or a parallel subagent —
+reads one verdict instead of re-proving the target dead; a step that completes on a target clears it. Failures that say
+nothing about the target (a rejected request, an exhausted context) leave the breaker alone.
+
 **Credential repair:** a `401` on an OAuth grant (the model's provider has an active `oauth` connection) is classified
 `AUTH_RECOVERABLE`, renewed once through `Integration.connection.forceRefresh` and retried on the same target — shared by
 every concurrent step through `RecoveryAuth`'s single-flight registry, so a fan-out on one expired token makes one call to

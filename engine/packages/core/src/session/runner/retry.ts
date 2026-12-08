@@ -254,6 +254,23 @@ export const policy = (
               })
             : undefined
 
+        // A failure that says something about the target itself is shared with every other session and subagent: the
+        // breaker counts it and the cooldown keeps the next step from re-probing a target this one just proved dead.
+        // A bad request or an exhausted context says nothing about the target, so the breaker stays closed for it.
+        const targetFailure =
+          classified !== undefined &&
+          (classified.failureClass === "PROVIDER_OUTAGE" ||
+            classified.failureClass === "RATE_LIMIT_TRANSIENT" ||
+            classified.failureClass === "QUOTA_WINDOW_EXHAUSTED" ||
+            classified.failureClass === "BILLING_OR_HARD_QUOTA" ||
+            classified.failureClass === "MODEL_UNAVAILABLE" ||
+            classified.failureClass === "AUTH_TERMINAL")
+        if (targetFailure && Option.isSome(health)) {
+          yield* health.value
+            .recordFailure({ target, failure: classified })
+            .pipe(Effect.catchCause(() => Effect.void))
+        }
+
         // A credential the engine can renew is renewed once, then the step tries the same target again; that attempt
         // repairs the failure instead of retrying it, so it does not spend the target's budget.
         if (
@@ -432,12 +449,20 @@ export const make = (
         yield* Effect.sleep(Duration.millis(remaining))
       })
     // The step finished (or the turn ended it): nothing is left for a restart to resume.
-    const settle: Effect.Effect<void> = Effect.gen(function* () {
-      const store =
-        services?.store !== undefined
-          ? Option.some(services.store)
-          : yield* Effect.serviceOption(RecoveryStore.Service)
-      if (Option.isSome(store)) yield* store.value.deleteSession(sessionID)
-    })
+    const settle = (target?: RecoverySchema.Target) =>
+      Effect.gen(function* () {
+        const store =
+          services?.store !== undefined
+            ? Option.some(services.store)
+            : yield* Effect.serviceOption(RecoveryStore.Service)
+        if (Option.isSome(store)) yield* store.value.deleteSession(sessionID)
+        // The step finished on this target, so whatever the breaker believed about it is stale.
+        const breaker =
+          services?.health !== undefined
+            ? Option.some(services.health)
+            : yield* Effect.serviceOption(RecoveryHealth.Service)
+        if (target !== undefined && Option.isSome(breaker))
+          yield* breaker.value.recordSuccess(target).pipe(Effect.catchCause(() => Effect.void))
+      })
     return { decide, wait, settle }
   })

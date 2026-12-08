@@ -504,8 +504,8 @@ const layer = Layer.effect(
         retryAttempt = undefined
         const completed = yield* SessionStep.Outcome.$match(outcome, {
           Completed: Effect.fnUntraced(function* (outcome) {
-            // The step is done; a restart has nothing to resume.
-            yield* retry.settle
+            // The step is done: a restart has nothing to resume, and this target just proved healthy.
+            yield* retry.settle({ providerID: model.ref.providerID, modelID: model.ref.id })
             // The Session is about to go idle, which leaves the background summary time to finish.
             if (!outcome.needsContinuation)
               yield* compaction.precompute(

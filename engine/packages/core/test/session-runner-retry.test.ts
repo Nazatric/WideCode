@@ -5,6 +5,7 @@ import { Agent } from "@opencode/schema/agent"
 import { Model } from "@opencode/schema/model"
 import { Provider } from "@opencode/core/provider"
 import { SessionSchema } from "@opencode/core/session/schema"
+import { RecoveryPolicyState } from "@opencode/core/recovery"
 import { SessionRunnerRetry } from "@opencode/core/session/runner/retry"
 import { toSessionError } from "@opencode/core/session/to-session-error"
 import { Clock, Duration, Effect } from "effect"
@@ -52,6 +53,31 @@ const decisions = (cause: AIError, count: number) =>
   })
 
 describe("SessionRunnerRetry.policy", () => {
+  // The app renders what the runner decides: a retry it can count down, and the exhaustion that ends it.
+  it.effect("reports the classification behind each decision", () =>
+    Effect.gen(function* () {
+      const seen: SessionRunnerRetry.Observation[] = []
+      const observe = (observation: SessionRunnerRetry.Observation) =>
+        Effect.sync(() => void seen.push(observation))
+      const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_observe"), observe)
+
+      // `outage: 2` allows two attempts of a provider outage; the loop stops on the third and says why.
+      const allowed: boolean[] = []
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const decision = yield* policy(input(internal))
+        allowed.push(decision.retry)
+        if (!decision.retry) break
+      }
+
+      expect(allowed.filter(Boolean).length).toBeGreaterThan(0)
+      expect(allowed.at(-1)).toBe(false)
+      expect(seen[0].kind).toBe("retry_scheduled")
+      expect(seen[0].failureClass).toBe("PROVIDER_OUTAGE")
+      expect(seen[0].wakeAtMs ?? 0).toBeGreaterThan(0)
+      expect(seen.at(-1)?.kind).toBe("exhausted")
+    }).pipe(Effect.provide(RecoveryPolicyState.layer({ maxAttemptsPerTarget: { outage: 2 } }))),
+  )
+
   it.effect("stops retrying transport timeouts after three attempts", () =>
     Effect.gen(function* () {
       expect(yield* decisions(timeout, 4)).toEqual([true, true, true, false])

@@ -3,6 +3,7 @@ export * as SessionRunnerRetry from "./retry.js"
 import { AIError } from "@opencode/ai/effect"
 import { Agent } from "@opencode/schema/agent"
 import { Model } from "@opencode/schema/model"
+import { Recovery as RecoverySchema } from "@opencode/schema/recovery"
 import { SessionError } from "@opencode/schema/session-error"
 import { Clock, Duration, Effect, Option } from "effect"
 import { Bus } from "../../bus.js"
@@ -31,7 +32,24 @@ export interface Decision {
   readonly delay: number
 }
 
-export const policy = (sessionID: SessionSchema.ID) =>
+/**
+ * What the recovery engine decided that the app should know about.
+ *
+ * The runner already classifies every failure to pick an attempt ceiling; publishing that decision is what turns the
+ * engine's durable state into something the phone can show (a banner, a notification, a wake at the right time) without
+ * the app polling `/api/recovery/health`.
+ */
+export type Observation = {
+  readonly kind: "retry_scheduled" | "paused_offline" | "auth_required" | "exhausted"
+  readonly failureClass: RecoverySchema.FailureClass
+  readonly message: string
+  readonly attempt: number
+  readonly wakeAtMs?: number
+}
+
+export type Observe = (observation: Observation) => Effect.Effect<void>
+
+export const policy = (sessionID: SessionSchema.ID, observe: Observe = () => Effect.void) =>
   Effect.gen(function* () {
     const decide = yield* ModelRetry.policy
     // WideCode: the hardcoded retry allowance is only the fallback. When the recovery engine is in the graph, its policy
@@ -50,9 +68,26 @@ export const policy = (sessionID: SessionSchema.ID) =>
               cause: input.cause,
               context: { networkOnline: online, credentialRefreshable: false },
             })
+            const observation = {
+              failureClass: classified.failureClass,
+              message: classified.message,
+              attempt: next.attempt,
+            }
+            if (!online && Option.isSome(network)) {
+              yield* observe({ ...observation, kind: "paused_offline" })
+              yield* network.value.waitOnline
+            }
             // The class decides the ceiling: a burst throttle gets several tries, an auth failure gets one.
-            if (next.attempt > attemptsBudget(settings, classified.failureClass)) return { retry: false as const }
-            if (!online && Option.isSome(network)) yield* network.value.waitOnline
+            if (next.attempt > attemptsBudget(settings, classified.failureClass)) {
+              const terminal =
+                classified.failureClass === "AUTH_TERMINAL" || classified.failureClass === "BILLING_OR_HARD_QUOTA"
+              yield* observe({ ...observation, kind: terminal ? "auth_required" : "exhausted" })
+              return { retry: false as const }
+            }
+            if (next.retry) {
+              const now = yield* Clock.currentTimeMillis
+              yield* observe({ ...observation, kind: "retry_scheduled", wakeAtMs: now + next.delay })
+            }
           }
         }
         const event: PluginHooks.Domains["session"]["retry"] = {
@@ -75,7 +110,36 @@ export const policy = (sessionID: SessionSchema.ID) =>
 
 export const make = (bus: Bus.Interface, sessionID: SessionSchema.ID) =>
   Effect.gen(function* () {
-    const decide = yield* policy(sessionID)
+    // The durable state and the phone both learn about a decision here, once, at the moment it is taken.
+    const observe: Observe = (observation) =>
+      Effect.gen(function* () {
+        if (observation.kind === "retry_scheduled")
+          return yield* bus.publish(RecoverySchema.Event.RetryScheduled, {
+            sessionID,
+            failureClass: observation.failureClass,
+            message: observation.message,
+            attempt: observation.attempt,
+            wakeAtMs: observation.wakeAtMs ?? 0,
+          })
+        if (observation.kind === "paused_offline")
+          return yield* bus.publish(RecoverySchema.Event.PausedOffline, {
+            sessionID,
+            failureClass: observation.failureClass,
+            message: observation.message,
+          })
+        if (observation.kind === "auth_required")
+          return yield* bus.publish(RecoverySchema.Event.AuthRequired, {
+            sessionID,
+            failureClass: observation.failureClass,
+            message: observation.message,
+          })
+        return yield* bus.publish(RecoverySchema.Event.Exhausted, {
+          sessionID,
+          failureClass: observation.failureClass,
+          message: observation.message,
+        })
+      })
+    const decide = yield* policy(sessionID, observe)
     const wait = (input: {
       readonly decision: Decision
       readonly assistantMessageID: SessionMessage.ID

@@ -55,6 +55,7 @@ before. The `session.retry` hook still has the last word on a proposal the provi
 ## Commits
 
 ```
+c205c6a fix(engine): put the recovery engine in the runner's context, where it can act
 cefdb05 feat(engine): keep a step's place in recovery across a process kill
 27773d2 feat(engine): fail a spent step over to the next authorized target
 714c11a feat(engine): let recovery.classify replace the retry decision's verdict

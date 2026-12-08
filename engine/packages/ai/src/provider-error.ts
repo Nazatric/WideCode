@@ -12,6 +12,7 @@ import {
   type HttpRateLimitDetails,
 } from "./schema/index.js"
 import { awsErrorType, providerCodes } from "./utils/provider-codes.js"
+import type { LimitWindow } from "./schema/errors.js"
 
 const patterns = [
   /prompt is too long/i,
@@ -96,6 +97,12 @@ const exclusions = [
   /max[_ ]tokens must be less than/i,
   // Bedrock phrases throttling as "Too many tokens[, per day], please wait..."; it is a 429 to retry, not overflow.
   /too many tokens(?: per day)?, please wait/i,
+  // WideCode #58794: a per-interval token throttle is a rate limit, not an exhausted context window. Providers with a
+  // shared `too many tokens` phrase (and gateways that rewrite the status to 400) must not be compacted for it.
+  /too many tokens per (?:second|minute|hour|day)\b/i,
+  /\b(?:tokens?|requests?) per (?:second|minute|hour|day)\b/i,
+  // Azure OpenAI's TPM/RPM refusal: "Rate limit is exceeded. Try again in 5 seconds."
+  /rate limit is exceeded/i,
 ]
 
 export const isContextOverflowMessage = (message: string) =>
@@ -183,6 +190,96 @@ const CONTENT_POLICY_TEXT =
 const THINKING_SIGNATURE_TEXT = /invalid \W?signature\W? in \W?thinking\W? block/i
 const SERVER_ERROR_TEXT =
   /\b(?:try again|(?:please |you can )?retry (?:the |this |your )?request|try (?:the |this |your )?request again|(?:currently |temporarily )?at capacity|overloaded|temporarily unavailable|service[-_\s]?unavailable|(?:server|internal)[-_\s]?error|server (?:is )?busy|provider returned (?:an )?error|resource[-_\s]?exhausted|upstream (?:connect|connection|request)|request buffer limit while retrying upstream)\b/i
+
+// WideCode #59752: a burst throttle names its own window. These phrases outrank QUOTA_TEXT on a 429, so a provider that
+// throttles per minute is retried instead of being put on a multi-hour cooldown.
+const RATE_LIMIT_BURST_TEXT =
+  /\b(?:rpm|rph|tpm)\b|per[-_\s]?(?:second|minute|hour)\b|too many tokens per|too many requests per|tokens? per minute|requests? per minute|rate increased too quickly/i
+const RATE_LIMIT_CODE = /rate[_\s-]?limit|too_many_requests|throttl/i
+// Only a code pair that carries its own scope counts: bare RESOURCE_EXHAUSTED is Google's code for daily quota too.
+const RESOURCE_EXHAUSTED_CODE = /^resource[_-]?exhausted$/i
+
+/** A provider's usage window, when the message names one. */
+const windowFromText = (text: string): LimitWindow | undefined => {
+  if (/\b5[-_ ]?hour\b|\bfive[-_ ]hour\b|\b5h\b/i.test(text)) return "5h"
+  if (/\bweekly\b|\bper week\b|\bweek(?:ly)? limit\b/i.test(text)) return "weekly"
+  if (/\bmonthly\b|\bper month\b|\bmonth(?:ly)? limit\b/i.test(text)) return "monthly"
+  if (/\bdaily\b|\bper day\b|\bday limit\b/i.test(text)) return "daily"
+  if (RATE_LIMIT_BURST_TEXT.test(text)) return "burst"
+  return undefined
+}
+
+const LIMIT_NAME_WINDOW: Record<string, LimitWindow> = {
+  "5h": "5h",
+  fivehour: "5h",
+  "5-hour": "5h",
+  hourly: "5h",
+  daily: "daily",
+  day: "daily",
+  weekly: "weekly",
+  week: "weekly",
+  monthly: "monthly",
+  month: "monthly",
+}
+
+/** Reads `limitName` out of a structured quota body (OpenCode Go names the window there). */
+const windowFromLimitName = (text: string): LimitWindow | undefined => {
+  const name = /"limitName"\s*:\s*"([^"]+)"/i.exec(text)?.[1]
+  return name === undefined ? undefined : LIMIT_NAME_WINDOW[name.toLowerCase()]
+}
+
+/**
+ * Turns a rate-limit `reset` header into an absolute deadline. Providers send one of: a unix timestamp in seconds or
+ * milliseconds, a Go duration ("6m0s"), an OpenAI duration ("1s", "6m0s", "1h2m3s"), or an RFC 3339 timestamp.
+ */
+export const resetAtFrom = (value: string | undefined, now = Date.now()): number | undefined => {
+  if (value === undefined) return undefined
+  const text = value.trim()
+  if (text === "") return undefined
+  const numeric = Number(text)
+  if (Number.isFinite(numeric)) {
+    if (numeric > 1e12) return Math.round(numeric)
+    if (numeric > 1e9) return Math.round(numeric * 1000)
+    // A bare small number is a relative wait in seconds.
+    return Math.round(now + numeric * 1000)
+  }
+  const timestamp = Date.parse(text)
+  if (!Number.isNaN(timestamp)) return timestamp
+  const duration = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?$/i.exec(text)
+  if (duration && (duration[1] || duration[2] || duration[3]))
+    return Math.round(
+      now +
+        Number(duration[1] ?? 0) * 3_600_000 +
+        Number(duration[2] ?? 0) * 60_000 +
+        Number(duration[3] ?? 0) * 1000,
+    )
+  return undefined
+}
+
+/** The soonest absolute reset implied by any reset header on the response. */
+const resetAtFromHeaders = (headers: Record<string, string> | undefined, now: number) => {
+  if (!headers) return undefined
+  const values = Object.entries(headers)
+    .filter(([name]) => /(?:^|-)reset(?:-|$)|ratelimit-reset|retry-after/i.test(name))
+    .map(([, value]) => resetAtFrom(value, now))
+    .filter((value): value is number => value !== undefined)
+  return values.length === 0 ? undefined : Math.min(...values)
+}
+
+/** The window a refusal belongs to, preferring explicit structured evidence over wording. */
+export const limitWindowFor = (input: {
+  readonly text: string
+  readonly codes: ReadonlyArray<string>
+  readonly quota: boolean
+  readonly billing: boolean
+}): LimitWindow | undefined => {
+  // A provider that names its window outranks the class: Go's weekly cap arrives with a quota code that would
+  // otherwise read as a billing cap.
+  const named = windowFromLimitName(input.text) ?? windowFromText(input.text)
+  if (named) return named
+  // A cap with no named window is a hard account limit, not a burst throttle.
+  return input.quota || input.billing ? "billing" : undefined
+}
 
 const Message = Schema.String.check(Schema.isPattern(/\S/))
 
@@ -285,12 +382,36 @@ export function classifyProviderFailure(input: ProviderFailure): AIError["reason
     return new InvalidRequestError({ ...details, classification: "invalid-reasoning" })
   if (codes.some((code) => CONTENT_POLICY_CODES.has(code)) || (clientScoped && CONTENT_POLICY_TEXT.test(input.message)))
     return new ContentPolicyError(details)
-  if (
-    input.status === 402 ||
-    codes.some((code) => QUOTA_CODES.has(code)) ||
-    (input.status === 429 && QUOTA_TEXT.test(text))
-  )
-    return new QuotaExceededError({ ...details, retryAfterMs: input.retryAfterMs })
+  // WideCode #59752: on a 429 the status alone cannot tell a burst throttle from a spent usage window, so explicit
+  // rate-limit evidence (a structured rate-limit code, the advertised Retry-After, or a per-interval phrase) is
+  // resolved first, and only wording that survives that stays a quota refusal.
+  const now = Date.now()
+  const resetAtMs =
+    resetAtFromHeaders(input.http?.headers, now) ??
+    resetAtFrom(input.rateLimit?.reset && Object.values(input.rateLimit.reset)[0], now) ??
+    (input.retryAfterMs === undefined && input.rateLimit?.retryAfterMs === undefined
+      ? undefined
+      : now + (input.retryAfterMs ?? input.rateLimit?.retryAfterMs ?? 0))
+  const quotaText = QUOTA_TEXT.test(text)
+  const rateLimitCode = codes.some((code) => RATE_LIMIT_CODE.test(code) && !RESOURCE_EXHAUSTED_CODE.test(code))
+  const resourceExhaustedBurst = codes.some((code) => RESOURCE_EXHAUSTED_CODE.test(code)) && RATE_LIMIT_BURST_TEXT.test(text)
+  const burstText = RATE_LIMIT_BURST_TEXT.test(text)
+  const hasRetryAfter = input.retryAfterMs !== undefined || input.rateLimit?.retryAfterMs !== undefined
+  // A provider that names a hard window keeps it a quota refusal even when it also sent Retry-After or a generic
+  // `rate_limit_error` code behind it (Z.ai reports an expired plan that way). Only a per-interval phrase, or
+  // rate-limit evidence with no quota wording at all, outranks the quota branch.
+  const rateLimitEvidence =
+    burstText || resourceExhaustedBurst || ((rateLimitCode || hasRetryAfter) && !quotaText)
+  // Some gateways report the type only in the summary message, so a named cap counts as structured evidence too.
+  const billedByText = /GoUsageLimitError|BudgetLimitError|ModelBudgetLimitError|FreeUsageLimitError/i.test(text)
+  const billing = input.status === 402 || billedByText || codes.some((code) => QUOTA_CODES.has(code))
+  if (billing || (input.status === 429 && quotaText && !rateLimitEvidence))
+    return new QuotaExceededError({
+      ...details,
+      retryAfterMs: input.retryAfterMs,
+      resetAtMs,
+      limitWindow: limitWindowFor({ text, codes, quota: !billing, billing }),
+    })
   if (
     input.status === 401 ||
     input.status === 403 ||
@@ -307,8 +428,10 @@ export function classifyProviderFailure(input: ProviderFailure): AIError["reason
   )
     return new RateLimitError({
       ...details,
-      retryAfterMs: input.retryAfterMs,
+      retryAfterMs: input.retryAfterMs ?? input.rateLimit?.retryAfterMs,
       rateLimit: input.rateLimit,
+      resetAtMs,
+      limitWindow: limitWindowFor({ text, codes, quota: false, billing: false }) ?? "burst",
     })
   if (
     input.status === 408 ||
@@ -324,6 +447,7 @@ export function classifyProviderFailure(input: ProviderFailure): AIError["reason
     return new ProviderInternalError({
       ...details,
       retryAfterMs: input.retryAfterMs,
+      resetAtMs: input.retryAfterMs === undefined ? undefined : now + input.retryAfterMs,
     })
   if (codes.some((code) => INVALID_REQUEST_CODES.has(code))) return new InvalidRequestError(details)
   // Any remaining 4xx is a deterministic rejection of this request.

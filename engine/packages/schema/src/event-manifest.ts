@@ -25,6 +25,7 @@ import { PersistentPty } from "./persistent-pty.js"
 import { Plugin } from "./plugin.js"
 import { Project } from "./project.js"
 import { Provider } from "./provider.js"
+import { Recovery } from "./recovery.js"
 import { Worktree } from "./worktree.js"
 import { Pty } from "./pty.js"
 import { Reference } from "./reference.js"
@@ -50,6 +51,7 @@ const foundationDefinitions = Event.inventory(
   ...Provider.Event.Definitions,
   ...Model.Event.Definitions,
   ...Agent.Event.Definitions,
+  ...Recovery.Event.Definitions,
   ...coreDefinitions,
 )
 

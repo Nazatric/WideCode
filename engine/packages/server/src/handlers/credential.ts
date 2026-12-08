@@ -4,7 +4,7 @@ import { Integration } from "@opencode/core/integration"
 import { Location } from "@opencode/core/location"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { AbsolutePath } from "@opencode/core/schema"
-import { ConflictError } from "@opencode/protocol/errors"
+import { ConflictError, InvalidRequestError } from "@opencode/protocol/errors"
 import { Global } from "@opencode/util/global"
 import { Effect } from "effect"
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api"
@@ -49,7 +49,30 @@ export const CredentialHandler = HttpApiBuilder.group(Api, "server.credential", 
         "credential.update",
         Effect.fnUntraced(function* (ctx) {
           const credential = yield* Credential.Service
-          yield* credential.update(ctx.params.credentialID, { label: ctx.payload.label })
+          const { label, value } = ctx.payload
+          if (label === undefined && value === undefined)
+            return yield* new InvalidRequestError({
+              message: "Provide a label, a value, or both to update a credential.",
+            })
+          const existing = yield* credential.get(ctx.params.credentialID)
+          if (!existing)
+            return yield* new InvalidRequestError({
+              message: `Credential not found: ${ctx.params.credentialID}`,
+            })
+          // WideCode fix for upstream #58043: rotating `value` keeps the credential's id, label, and position in the
+          // integration's connection order, so a re-auth banner can replace an expired key instead of recreating it.
+          yield* credential.update(ctx.params.credentialID, { label, value })
+          if (value !== undefined) {
+            // A rotated secret clears any runtime "this connection is broken" flag the recovery engine set.
+            const integrations = yield* Integration.Service.pipe(Effect.provide(services), Effect.orDie)
+            const connection = yield* integrations.connection.active(existing.integrationID)
+            if (connection)
+              yield* integrations.connection.status({
+                integrationID: existing.integrationID,
+                connection,
+                status: undefined,
+              })
+          }
           return HttpApiSchema.NoContent.make()
         }),
       )

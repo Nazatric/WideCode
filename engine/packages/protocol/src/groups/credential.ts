@@ -32,14 +32,21 @@ export const CredentialGroup = HttpApiGroup.make("server.credential")
   .add(
     HttpApiEndpoint.patch("credential.update", "/api/credential/:credentialID", {
       params: { credentialID: Credential.ID },
-      payload: Schema.Struct({ label: Schema.String }),
+      payload: Schema.Struct({
+        label: Schema.optional(Schema.String),
+        // WideCode fix for upstream #58043: rotating an expired key in place used to require delete-and-recreate,
+        // which lost the credential's id, its active selection, and its label.
+        value: Schema.optional(Credential.Value),
+      }),
       success: HttpApiSchema.NoContent,
+      error: [InvalidRequestError],
     })
       .annotateMerge(
         OpenApi.annotations({
           identifier: "credential.update",
           summary: "Update credential",
-          description: "Update a stored credential label.",
+          description:
+            "Update a stored credential's label and/or its secret value. Rotating the value keeps the credential's id and its position in the integration's connection order.",
         }),
       ),
   )

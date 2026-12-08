@@ -26,6 +26,12 @@ export class HttpRateLimitDetails extends Schema.Class<HttpRateLimitDetails>("AI
   reset: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 }) {}
 
+/** The usage window a rate limit or quota refusal belongs to. `burst` is the short RPM/TPM bucket. */
+export const LimitWindow = Schema.Literals(["burst", "5h", "daily", "weekly", "monthly", "billing"]).annotate({
+  identifier: "AI.LimitWindow",
+})
+export type LimitWindow = typeof LimitWindow.Type
+
 const ReasonFields = {
   message: Schema.String,
   // Preserve the complete original response or triggering event before decoding narrows it.
@@ -80,6 +86,9 @@ export class RateLimitError extends Schema.TaggedError<RateLimitError>("AI.Error
   ...ReasonFields,
   retryAfterMs: Schema.optional(NonNegativeInt),
   rateLimit: Schema.optional(HttpRateLimitDetails),
+  /** Absolute time the provider's window resets, when a `reset` header or the message said so. */
+  resetAtMs: Schema.optional(NonNegativeInt),
+  limitWindow: Schema.optional(LimitWindow),
 }) {}
 
 export class QuotaExceededError extends Schema.TaggedError<QuotaExceededError>("AI.Error.QuotaExceeded")(
@@ -87,6 +96,9 @@ export class QuotaExceededError extends Schema.TaggedError<QuotaExceededError>("
   {
     ...ReasonFields,
     retryAfterMs: Schema.optional(NonNegativeInt),
+    /** Absolute time the spent window resets, so the recovery engine can persist an exact cooldown. */
+    resetAtMs: Schema.optional(NonNegativeInt),
+    limitWindow: Schema.optional(LimitWindow),
   },
 ) {}
 
@@ -100,6 +112,7 @@ export class ProviderInternalError extends Schema.TaggedError<ProviderInternalEr
   {
     ...ReasonFields,
     retryAfterMs: Schema.optional(NonNegativeInt),
+    resetAtMs: Schema.optional(NonNegativeInt),
   },
 ) {}
 

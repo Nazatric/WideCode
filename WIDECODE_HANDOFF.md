@@ -33,6 +33,7 @@ engine/                      fork of anomalyco/opencode v2 (`dev`), pruned, plus
 ## Commits
 
 ```
+714c11a feat(engine): let recovery.classify replace the retry decision's verdict
 a3c3f47 feat(engine): fire recovery.onEvent from a bus observer
 74ea045 feat(engine): relay every recovery decision onto the bus
 29cb35c feat(android): a vector code mark instead of the cloud bitmap

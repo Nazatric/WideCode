@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.ocmobile.ui.theme.Oc
+import app.ocmobile.ui.theme.rememberMotionEnabled
 import kotlinx.coroutines.delay
 
 /**

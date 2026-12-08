@@ -507,6 +507,7 @@ fun ChatScreen(id: String, nav: Nav, onMenu: () -> Unit) {
                     }
                 }
             }
+            if (myQuestion == null && myPerm == null) app.ocmobile.ui.components.HelperRow(id)
             // folder · branch of a code chat, a tap opens Git (Settings → Layout)
             val dir = chat.directory
             if (myQuestion == null && myPerm == null && Graph.prefs.composerChips && !dir.isNullOrBlank() && dir.trimEnd('/') != app.ocmobile.data.CHAT_DIR)

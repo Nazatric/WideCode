@@ -25,7 +25,7 @@ engine/                      fork of anomalyco/opencode v2 (`dev`), pruned, plus
 | M0 upstream imports | **done** | `326dc18` (engine, MIT, `dev`), `8538db4` (android, MIT, `main`); `.git` stripped, licences kept, provenance in `engine/UPSTREAM.md` / `android/UPSTREAM.md` |
 | M1 schema, protocol, classifier fixes | **done** | `d013cc4`: `schema/src/recovery.ts`, `schema/src/config/recovery.ts`, `session-error.ts` failureClass/recovery, `protocol/src/groups/recovery.ts`; #58043 (in-place credential rotation), #58794 (TPM vs context overflow), #59752 (structured codes before QUOTA_TEXT), #46692 (`chunkTimeoutMs`) |
 | M2 recovery core | **done** | `d013cc4`: `packages/core/src/recovery/{index,classifier,store,health,fallback,network,policy,auth-recovery,orchestrator,reconcile}.ts`, SQLite `recovery_session_state` + `provider_health_state` |
-| M3 wiring, routes, hooks, CI | **mostly done** | `0739953`: `/api/recovery/*` handlers, `Recovery.node` in the route graph, unconditional `installRestartContinuity` (#56313), `reconcileOnBoot` sweep, `Integration.connection.forceRefresh`, retry ceilings delegated to the policy, pre-flight compaction in the orchestrator, `plugin/src/effect/recovery.ts` hooks, `ci-engine.yml`. **Later wiring:** `SessionRunnerRetry` now publishes `recovery.retry_scheduled`, `recovery.paused_offline`, `recovery.auth_required`, and `recovery.exhausted` on the bus (covered by a test), so the phone learns about a decision at the moment it is taken; those events are part of the event manifest the global stream serves. **Not yet wired:** `runner/llm.ts` still drives the loop instead of `RecoveryOrchestrator` (so failover/compaction/credential refresh do not run inside a step yet), and `projector.ts`, `compaction.ts`, `execution/restart.ts` do not read `RecoverySessionState`; the three `recovery.*` plugin hooks are typed but nothing calls them |
+| M3 wiring, routes, hooks, CI | **mostly done** | `0739953`: `/api/recovery/*` handlers, `Recovery.node` in the route graph, unconditional `installRestartContinuity` (#56313), `reconcileOnBoot` sweep, `Integration.connection.forceRefresh`, retry ceilings delegated to the policy, pre-flight compaction in the orchestrator, `plugin/src/effect/recovery.ts` hooks, `ci-engine.yml`. **Later wiring:** `SessionRunnerRetry` now publishes `recovery.retry_scheduled`, `recovery.paused_offline`, `recovery.auth_required`, and `recovery.exhausted` on the bus (covered by a test), so the phone learns about a decision at the moment it is taken; those events are part of the event manifest the global stream serves. **Event hop closed:** `Recovery.node` now depends on `Bus.node` and attaches the orchestrator's sink through `RecoveryOrchestrator.setEmit`, so every decision the orchestrator takes is relayed as a `recovery.*` bus event (`publish` maps the internal decision vocabulary onto the six schema events and drops fields an event does not declare); `Recovery.node` is part of the instance graph. **Not yet wired:** `runner/llm.ts` still drives the loop instead of `RecoveryOrchestrator` (so failover/compaction/credential refresh do not run inside a step yet), and `projector.ts`, `compaction.ts`, `execution/restart.ts` do not read `RecoverySessionState`; the three `recovery.*` plugin hooks are typed but nothing calls them |
 | M4 rebrand + v2 API client | **done** | `4c59f67`: `applicationId com.widecode.android`, name WideCode, `widecode://connect`, `cl0udly` gone from code/assets/i18n, pet screens and emoji removed, Keystore secret store, Basic-auth recovery client, `Recovery` screen in Settings |
 | M5 Android recovery surfaces + CI | **done** | `4c59f67`, `f752bd9`: `RecoveryRepository`, `AndroidNetworkMonitor`, `RecoveryWakeWorker`, `RuntimeEngineStrategy`/`ProotUbuntuEngine` (SHA-256 verified), `CrashLoopGuard`, `RecoveryStatusBanner`, `FallbackChainSettingsScreen`, `RecoveryNotificationManager`, JVM unit tests, three-job `build-android.yml` |
 | M6 handoff | **this file** | |
@@ -33,6 +33,10 @@ engine/                      fork of anomalyco/opencode v2 (`dev`), pruned, plus
 ## Commits
 
 ```
+7898508 feat(engine): relay every recovery decision onto the bus
+29cb35c feat(android): a vector code mark replaces the cloud launcher icon
+cb9137c feat(engine): publish the retry decisions the runner already makes
+d63769a docs: WIDECODE_HANDOFF.md
 f752bd9 ci(android): upload the APK from the path it is actually written to
 c9f17b3 fix(ci): no FORCE_COLOR for spawned children; restore the Flow import
 b2e379e ci: one annotation helper, valid YAML, and a timeout that says what it saw
@@ -55,8 +59,8 @@ Local (Bun 1.4.4/1.4.5, from the package directories, because upstream refuses t
 
 | Suite | Result |
 | --- | --- |
-| `packages/core` `test/recovery/` | 33 pass |
-| `packages/core` recovery + runner-retry + credential + integration | 75 pass |
+| `packages/core` `test/recovery/` | 39 pass |
+| `packages/core` recovery + runner-retry + credential + integration | 82 pass |
 | `packages/ai` provider-error, recovery-classifier, http-timeout, executor, error-partial | 130 pass |
 | `packages/server` `test/recovery-api.test.ts` | 7 pass |
 | `packages/schema` / `protocol` / `plugin` | 105 / 17 / 38 pass |
@@ -73,12 +77,13 @@ them were real product bugs rather than CI noise — a schema validation throw i
 
 ## Not done (next steps, in order)
 
-1. **Finish M3 wiring.** `runner/llm.ts` still retries through `SessionRunnerRetry` only — it now publishes the
-   classification, but the loop itself is still the old one. The orchestrator
-   (`Recovery.Service.tryStep`) implements failover, compaction, credential refresh, and the four loop ceilings, is
-   covered by `test/recovery/orchestrator.test.ts`, but is not yet the loop the runner uses. Wire it, then call the
-   three `recovery.*` plugin hooks from it and publish the six `recovery.*` bus events (the Android client already
-   folds them).
+1. **Finish M3 wiring.** The event hop is done: the orchestrator's sink is attached to the server bus by
+   `Recovery.node`, so every decision (retry scheduled, model switched, auth required, paused offline, exhausted,
+   resolved) already reaches the global stream the Android client folds. What is left is the loop itself:
+   `runner/llm.ts` still retries through `SessionRunnerRetry` only, so the orchestrator
+   (`RecoveryOrchestrator.execute`, which implements failover, compaction, credential refresh, and the four loop
+   ceilings and is covered by `test/recovery/orchestrator.test.ts`) is not yet what a step runs through. Wire it,
+   then call the three `recovery.*` plugin hooks from it.
 2. **`projector.ts` / `compaction.ts` / `execution/restart.ts`.** They should read `RecoverySessionState` so a step
    paused before an Android process kill resumes with its `visitedTargets` intact.
 3. **Mascot removal, part 2.** The launcher icon is now a vector (`res/drawable/ic_widecode.xml`, a bracket-and-slash

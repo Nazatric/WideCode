@@ -100,6 +100,11 @@ export interface Interface {
   readonly state: (sessionID: string) => Effect.Effect<Recovery.SessionState | undefined>
   /** Releases a step that is paused for the user, without waiting for the next scheduled wake. */
   readonly signal: (sessionID: string) => Effect.Effect<void>
+  /**
+   * Attaches the event sink after construction. The node graph builds the orchestrator before the bus-backed
+   * `Recovery` service exists, so the sink cannot be a constructor option there.
+   */
+  readonly setEmit: (emit: Emit["event"]) => Effect.Effect<void>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/RecoveryOrchestrator") {}
@@ -132,7 +137,10 @@ export const layer = (options: Options = {}) =>
       const auth = yield* RecoveryAuth.Service
       const policyState = yield* RecoveryPolicyState.Service
       const network = yield* RecoveryNetwork.Service
-      const emit = options.emit ?? (() => Effect.void)
+      const emitRef = yield* Ref.make<Emit["event"]>(options.emit ?? (() => Effect.void))
+      // Always read the current sink: `setEmit` may attach (or replace) it after this layer is built.
+      const emit = (type: Parameters<Emit["event"]>[0], data: Record<string, unknown>) =>
+        Effect.flatMap(Ref.get(emitRef), (sink) => sink(type, data))
       const sleep = options.sleep ?? ((millis: number) => Effect.sleep(millis))
       // A wake-up signal per session: the resume route and a reconnect both release a paused step.
       const wakes = yield* Ref.make(new Map<string, Deferred.Deferred<void>>())
@@ -405,6 +413,7 @@ export const layer = (options: Options = {}) =>
         discardAttempt: store.discardAttempt,
         state: store.getSession,
         signal,
+        setEmit: (next) => Ref.set(emitRef, next),
       })
     }),
   )

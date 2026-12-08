@@ -32,6 +32,7 @@ import { FileAccess } from "./file-access.js"
 import { ModelResolver } from "./model-resolver.js"
 import { Mcp } from "./mcp/index.js"
 import { Permission } from "./permission.js"
+import { Recovery } from "./recovery.js"
 import { Plugin } from "./plugin.js"
 import { PluginHooks } from "./plugin/hooks.js"
 import { InstancePlugins } from "./plugin/instance.js"
@@ -120,6 +121,7 @@ const nodes = [
   SessionContext.node,
   Snapshot.node,
   SessionRunnerLLM.node,
+  Recovery.node,
   ServerHandoff.node,
   CodeModeRepl.node,
   Vcs.node,

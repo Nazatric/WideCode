@@ -150,6 +150,30 @@ describe("recovery orchestrator", () => {
     }).pipe(Effect.provide(layer))
   })
 
+  it.effect("forwards every decision to a sink attached after the layer was built", () => {
+    // The server builds this service from the node graph, where the bus does not exist yet; the sink arrives later.
+    const { layer } = harness({ policy: { maxAttemptsPerTarget: { rateLimit: 2 } } })
+    return Effect.gen(function* () {
+      const orchestrator = yield* RecoveryOrchestrator.Service
+      const events = yield* Ref.make<Array<[string, Record<string, unknown>]>>([])
+      yield* orchestrator.setEmit((type, data) => Ref.update(events, (current) => [...current, [type, data]]))
+      const exit = yield* orchestrator
+        .execute(
+          { sessionID: "ses_emit", stepID: "step_emit", target: claude(), requirement, credentialRefreshable: false },
+          () => Effect.fail(providerError(new RateLimitError({ message: "slow down", retryAfterMs: 10 }))),
+        )
+        .pipe(Effect.exit)
+      expect(exit._tag).toBe("Failure")
+      const seen = yield* Ref.get(events)
+      const types = seen.map(([type]) => type)
+      // The budget counts attempts, so a ceiling of two means one retry; each emission is what the phone renders.
+      expect(types).toEqual(["retry_scheduled", "exhausted"])
+      expect(seen[0][1].sessionID).toBe("ses_emit")
+      expect(typeof seen[0][1].wakeAtMs).toBe("number")
+      expect(seen[1][1].failureClass).toBe("RATE_LIMIT_TRANSIENT")
+    }).pipe(Effect.provide(layer))
+  })
+
   it.effect("discards a partial attempt before retrying, and never replays a completed tool call", () => {
     const { layer } = harness({ policy: { maxAttemptsPerTarget: { outage: 2 } } })
     return Effect.gen(function* () {

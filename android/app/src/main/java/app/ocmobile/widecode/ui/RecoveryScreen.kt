@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
  * The recovery screen: what the engine is doing about a failed step, and the settings that decide what it may do.
  *
  * Reads [RecoveryRepository] from the process graph so the same state the notifications and the wake worker see is the
- * one on screen; every action is a suspend call into `/api/recovery/*`, and the screen stays usable while the server is
+ * one on screen; every action is a suspend call into the recovery routes, and the screen stays usable while the server is
  * starting (the repository reports failure instead of throwing).
  */
 @Composable

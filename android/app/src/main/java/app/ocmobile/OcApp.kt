@@ -27,7 +27,6 @@ import app.ocmobile.widecode.recovery.RecoveryBanner
 import app.ocmobile.widecode.recovery.RecoveryNotificationManager
 import app.ocmobile.widecode.recovery.RecoveryRepository
 import app.ocmobile.widecode.recovery.SecretStore
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -102,7 +101,7 @@ object Graph {
         }
         // Tell the engine what the radio is doing: it stops its backoff while offline and resumes on reconnect.
         scope.launch {
-            network.state.distinctUntilChanged().collect { s -> recovery.setNetwork(s.online, s.metered) }
+            network.state.collect { s -> recovery.setNetwork(s.online, s.metered) }
         }
         // Notify only for the states a person must act on, and only when the banner actually changes.
         scope.launch {

@@ -372,10 +372,10 @@ fun ChatScreen(id: String, nav: Nav, onMenu: () -> Unit) {
                                 if (statuses[id] == "retry") app.ocmobile.ui.components.Work.Wait else workKind(chat.messages.lastOrNull()),
                                 Modifier.padding(vertical = 4.dp),
                             )
-                            // while the agent works you can go play with the mascot
+                            // while the agent works: jump to the recovery screen to see what it is doing
                             if (busy && Oc.look.id == "cloud") Txt(
-                                "Play with WideCode while you wait ›", size = 13.sp, color = c.textDim,
-                                modifier = Modifier.clip(Oc.round(8.dp)).clickable { nav.push(app.ocmobile.ui.Route.Mascot) }.padding(vertical = 4.dp),
+                                "Recovery status ›", size = 13.sp, color = c.textDim,
+                                modifier = Modifier.clip(Oc.round(8.dp)).clickable { nav.push(app.ocmobile.ui.Route.Recovery) }.padding(vertical = 4.dp),
                             )
                             retries[id]?.let { RetryCard(it, nav, onStop = { scope.launch { runCatching { Graph.chats.stop(id) } } }) }
                             val stall = Graph.chats.stalled.collectAsState().value[id]

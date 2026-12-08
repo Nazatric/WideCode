@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * Wire models for WideCode's recovery API (`/api/recovery/*`), mirroring
+ * Wire models for WideCode's recovery API, mirroring
  * `engine/packages/schema/src/recovery.ts` and `engine/packages/protocol/src/groups/recovery.ts`.
  *
  * The enum-valued fields stay `String` on the wire so an engine newer than the app can add a failure class, action, or

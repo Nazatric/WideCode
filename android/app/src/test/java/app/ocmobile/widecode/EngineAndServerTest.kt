@@ -100,7 +100,7 @@ class ConnectionSnapshotTest {
 class RecoveryAuthTest {
     @Test
     fun `basic auth encodes the opencode user`() {
-        // btoa("opencode:secret") — the same value the engine accepts on /api/*.
+        // Base64 of "opencode:secret" — what the engine expects on its API routes.
         assertEquals("Basic b3BlbmNvZGU6c2VjcmV0", RecoveryApiClient.authorizationHeader("opencode", "secret"))
     }
 }

@@ -103,6 +103,31 @@ jobs:
           sdkmanager --list_installed 2>/dev/null | head -20 || true
       - name: accept SDK licenses
         run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
+      - name: compile the app (Kotlin only)
+        run: |
+          set -o pipefail
+          log="$GITHUB_WORKSPACE/android-compile.log"
+          if gradle --no-daemon --console=plain :app:compileDebugKotlin 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          # GitHub keeps ten annotations per step and truncates long ones, so the compiler errors are posted in chunks:
+          # ten annotations of about 700 characters each is enough to see a whole file's worth of damage.
+          grep -a '^e: ' "$log" | sed 's#file:///[^ ]*/android/##' > "$GITHUB_WORKSPACE/compile-errors.txt"
+          python3 - "$GITHUB_WORKSPACE/compile-errors.txt" <<'SCRIPT'
+import sys
+lines = [line.rstrip("\r\n") for line in open(sys.argv[1], errors="replace")]
+chunks, current = [], ""
+for line in lines:
+    if len(current) + len(line) + 1 > 640:
+        chunks.append(current)
+        current = ""
+    current += line + "\n"
+if current:
+    chunks.append(current)
+for chunk in chunks[:10]:
+    print("::error title=kotlin::" + chunk.replace("%", "%25").replace("\n", "%0A"))
+SCRIPT
+          exit 1
       - name: unit tests
         run: |
           set -o pipefail

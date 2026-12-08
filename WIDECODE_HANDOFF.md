@@ -33,6 +33,7 @@ engine/                      fork of anomalyco/opencode v2 (`dev`), pruned, plus
 ## Commits
 
 ```
+cefdb05 feat(engine): keep a step's place in recovery across a process kill
 27773d2 feat(engine): fail a spent step over to the next authorized target
 714c11a feat(engine): let recovery.classify replace the retry decision's verdict
 a3c3f47 feat(engine): fire recovery.onEvent from a bus observer

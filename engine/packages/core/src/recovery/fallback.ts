@@ -1,5 +1,6 @@
 export * as RecoveryFallback from "./fallback.js"
 
+import type { RecoveryFallbackCandidate } from "@opencode/plugin/effect/recovery"
 import { Recovery } from "@opencode/schema/recovery"
 import { Effect } from "effect"
 
@@ -84,26 +85,40 @@ export const rejection = (capability: ModelCapability | undefined, requirement: 
  * cooling down, and targets that fail the capability gate. While the device is offline and the policy prefers local
  * models, only loopback providers are considered, so an outage of the mobile network does not end the session.
  */
-export const resolve = (input: ResolveInput) =>
+const targetOf = (entry: Recovery.FallbackTarget): Recovery.Target => ({
+  providerID: entry.providerID,
+  modelID: entry.modelID,
+  ...(entry.accountID === undefined ? {} : { accountID: entry.accountID }),
+})
+
+/**
+ * Every candidate in chain order with the reason it cannot be used, for callers that have to explain themselves — the
+ * `recovery.beforeFallback` hook and the API. `undefined` means the target is usable.
+ */
+export const candidates = (input: ResolveInput) =>
   Effect.gen(function* () {
     const visited = new Set(input.visited.map((target) => Recovery.targetKey(target)))
     const localOnly = !input.networkOnline && input.policy.preferLocalOnOffline
+    const result: RecoveryFallbackCandidate[] = []
     for (const entry of chainsFor(input.policy, input.current)) {
-      const target: Recovery.Target = {
-        providerID: entry.providerID,
-        modelID: entry.modelID,
-        ...(entry.accountID === undefined ? {} : { accountID: entry.accountID }),
-      }
+      const target = targetOf(entry)
       const key = Recovery.targetKey(target)
-      if (visited.has(key) || key === Recovery.targetKey(input.current)) continue
-      if (!(yield* input.allow(key))) continue
       const capability = yield* input.capabilities(target)
-      if (localOnly && capability !== undefined && !capability.local) continue
-      if (rejection(capability, input.requirement) !== undefined) continue
-      return target
+      const skipped =
+        visited.has(key) || key === Recovery.targetKey(input.current)
+          ? "visited"
+          : !(yield* input.allow(key))
+            ? "cooldown"
+            : localOnly && capability !== undefined && !capability.local
+              ? "not-local"
+              : rejection(capability, input.requirement)
+      result.push(skipped === undefined ? { target } : { target, skipped })
     }
-    return undefined
+    return result
   })
+
+export const resolve = (input: ResolveInput) =>
+  Effect.map(candidates(input), (all) => all.find((candidate) => candidate.skipped === undefined)?.target)
 
 /**
  * Makes a conversation portable to `to`. Provider-private blocks are removed, and tool-call ids are rewritten to

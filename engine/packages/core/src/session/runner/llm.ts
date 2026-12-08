@@ -36,6 +36,11 @@ import { Snapshot } from "../../snapshot.js"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { aiClient } from "../../effect/app-node-platform.js"
 import { StepFailedError } from "../error.js"
+import { Recovery as RecoverySchema } from "@opencode/schema/recovery"
+import { Model } from "@opencode/schema/model"
+import { Provider } from "@opencode/schema/provider"
+import { ModelResolver } from "../../model-resolver.js"
+import { RecoveryCapabilities } from "../../recovery/capabilities.js"
 import { SessionRunnerRetry } from "./retry.js"
 import { SessionStep } from "./step.js"
 import { PersistentPty } from "../../persistent-pty/index.js"
@@ -50,6 +55,12 @@ const CONTINUE_AFTER_OUTPUT_LIMIT =
   "Your last response hit the output token limit (stop reason: length). Do not apologize, recap, or repeat yourself. Break the remaining work into smaller pieces."
 
 type DrainInput = Parameters<Interface["drain"]>[0]
+
+/** The non-text modalities a conversation carries, so a fallback target must support each of them. */
+const presentModalities = (messages: Parameters<typeof SessionModelRequest.measureMedia>[0]) => {
+  const { counts } = SessionModelRequest.measureMedia(messages)
+  return (["image", "pdf", "audio", "video"] as const).filter((kind) => counts[kind] > 0)
+}
 
 const layer = Layer.effect(
   Service,
@@ -74,8 +85,23 @@ const layer = Layer.effect(
     const repl = yield* CodeModeRepl.Service
     const mediaLimits = yield* MediaLimit.Service
     const signatures = yield* ThinkingSignature.Service
+    const resolver = yield* ModelResolver.Service
     // Title generation starts once input is visible and must not delay model execution.
     const titles = yield* FiberMap.make<SessionSchema.ID, void, never>()
+
+    /** A fallback target as the catalog spells it, so the resolver can hand back a resolved model. */
+    const reference = (target: RecoverySchema.Target) =>
+      Model.Ref.make({ id: Model.ID.make(target.modelID), providerID: Provider.ID.make(target.providerID) })
+
+    /**
+     * The fallback resolver refuses to guess: a target it cannot describe is skipped. The catalog can describe one
+     * without the model ever having run, which is what makes the first failover of a step possible.
+     */
+    const describeTarget = (target: RecoverySchema.Target) =>
+      resolver.resolve(reference(target)).pipe(
+        Effect.orElseSucceed(() => undefined),
+        Effect.map((model) => (model === undefined ? undefined : RecoveryCapabilities.describe(model))),
+      )
 
     // Completes an assistant whose step never published a terminal, so its row cannot stay open.
     const settleAssistant = (sessionID: SessionSchema.ID, assistantMessageID: SessionMessage.ID) =>
@@ -280,13 +306,15 @@ const layer = Layer.effect(
     ) {
       const sessionID = first.session.id
       let assistantMessageID = SessionMessage.ID.create()
-      const retry = yield* SessionRunnerRetry.make(bus, sessionID)
+      const retry = yield* SessionRunnerRetry.make(bus, sessionID, describeTarget)
       let initial: SessionContext.Loaded | undefined = first
       let recoverOverflow = true
       let mediaRecoveries = MAX_MEDIA_RECOVERIES
       let recoverSignature = true
       let recoverContinuation = true
       let retryAttempt: number | undefined
+      // Set when the recovery engine moved this step to another target; every attempt after it runs on that model.
+      let failover: RecoverySchema.Target | undefined
       while (true) {
         // Reuse boundary preparation once; retries refresh context without delivering more input.
         const loaded =
@@ -304,10 +332,18 @@ const layer = Layer.effect(
           continue
         }
         yield* compaction.precompute(Effect.succeed(loaded), estimate)
+        // A failover target replaces the session's model for the rest of this step. One that no longer resolves (the
+        // model left the catalog, its credential is gone) is dropped rather than allowed to strand the step.
+        let model = loaded.model
+        if (failover !== undefined) {
+          const resolved = yield* resolver.resolve(reference(failover)).pipe(Effect.orElseSucceed(() => undefined))
+          if (resolved === undefined) failover = undefined
+          else model = resolved
+        }
         const stepLimitReached = loaded.agent.info.steps !== undefined && step >= loaded.agent.info.steps
         const transcript = SessionModelRequest.baseTranscript({
           agent: loaded.agent.info,
-          model: loaded.model,
+          model,
           tools: loaded.tools,
           initial: loaded.initial,
           messages: loaded.messages,
@@ -316,7 +352,7 @@ const layer = Layer.effect(
           .primary({
             session: loaded.session,
             agent: loaded.agent.id,
-            model: loaded.model,
+            model,
             tools: loaded.tools,
             system: transcript.system,
             messages: stepLimitReached
@@ -354,7 +390,7 @@ const layer = Layer.effect(
             sessionID,
             assistantMessageID,
             agent: loaded.agent.id,
-            model: loaded.model,
+            model,
             prepared: {
               ...prepared,
               // A tool call can arrive during a reload; its permission check reads the session's agent.
@@ -367,9 +403,16 @@ const layer = Layer.effect(
                 cause,
                 error,
                 agent: loaded.agent.id,
-                model: loaded.model.ref,
+                model: model.ref,
                 hook: prepared.retry,
                 retry: proposed,
+                step,
+                // What the step needs from whichever target it runs on; the media it carries is part of that.
+                requirement: {
+                  tools: loaded.tools.definitions.length > 0,
+                  modalities: ["text", ...presentModalities(transcript.messages)],
+                  estimatedPromptTokens: estimate.estimated,
+                },
               }),
             recoverContinuation,
             recoverOverflow: Effect.suspend(() =>
@@ -387,13 +430,13 @@ const layer = Layer.effect(
                   const detail = [failure.message, failure.reason.body]
                     .filter((v): v is string => Boolean(v))
                     .join("\n")
-                  return mediaLimits.recordCountFailure(sessionID, loaded.model, detail, media.counts)
+                  return mediaLimits.recordCountFailure(sessionID, model, detail, media.counts)
                 }
-                return mediaLimits.recordPayloadFailure(sessionID, loaded.model, media.bytes)
+                return mediaLimits.recordPayloadFailure(sessionID, model, media.bytes)
               }),
             recoverSignature: Effect.sync(() => {
               if (!recoverSignature) return false
-              signatures.reject(loaded.model)
+              signatures.reject(model)
               return true
             }),
           })
@@ -410,19 +453,25 @@ const layer = Layer.effect(
           }),
           Retry: Effect.fnUntraced(function* (outcome) {
             retryAttempt = outcome.decision.attempt
-            yield* retry
-              .wait({
-                decision: outcome.decision,
-                error: outcome.error,
-                assistantMessageID,
-              })
-              .pipe(
-                Effect.onInterrupt(() =>
-                  outcome.freshAssistant || interruption?.() === "shutdown"
-                    ? Effect.void
-                    : settleAssistant(sessionID, assistantMessageID),
-                ),
-              )
+            if (outcome.decision.switchTo !== undefined) {
+              // A model switch is immediate: there is no backoff to announce, and the step continues on the new target
+              // in the same assistant message.
+              failover = outcome.decision.switchTo
+            } else {
+              yield* retry
+                .wait({
+                  decision: outcome.decision,
+                  error: outcome.error,
+                  assistantMessageID,
+                })
+                .pipe(
+                  Effect.onInterrupt(() =>
+                    outcome.freshAssistant || interruption?.() === "shutdown"
+                      ? Effect.void
+                      : settleAssistant(sessionID, assistantMessageID),
+                  ),
+                )
+            }
             if (outcome.freshAssistant) assistantMessageID = SessionMessage.ID.create()
           }),
           OutputLimit: Effect.fn("SessionRunner.continueOutputLimit")(function* (outcome) {
@@ -558,6 +607,7 @@ export const node = makeLocationNode({
     SessionTitle.node,
     MediaLimit.node,
     ThinkingSignature.node,
+    ModelResolver.node,
     Snapshot.node,
     PersistentPty.node,
     ServerHandoff.node,

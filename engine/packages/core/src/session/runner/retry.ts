@@ -1,7 +1,7 @@
 export * as SessionRunnerRetry from "./retry.js"
 
 import { AIError } from "@opencode/ai/effect"
-import type { RecoveryClassify } from "@opencode/plugin/effect/recovery"
+import type { RecoveryBeforeFallback, RecoveryClassify } from "@opencode/plugin/effect/recovery"
 import { Agent } from "@opencode/schema/agent"
 import { Model } from "@opencode/schema/model"
 import { Recovery as RecoverySchema } from "@opencode/schema/recovery"
@@ -14,6 +14,8 @@ import { SessionEvent } from "../event.js"
 import { SessionMessage } from "../message.js"
 import { SessionSchema } from "../schema.js"
 import { RecoveryClassifier } from "../../recovery/classifier.js"
+import { RecoveryFallback } from "../../recovery/fallback.js"
+import { RecoveryHealth } from "../../recovery/health.js"
 import { attemptsBudget } from "../../recovery/orchestrator.js"
 import { RecoveryNetwork } from "../../recovery/network.js"
 import { RecoveryPolicyState } from "../../recovery/policy.js"
@@ -25,12 +27,18 @@ interface Input {
   readonly model: Model.Ref
   readonly hook: (event: PluginHooks.Domains["session"]["retry"]) => Effect.Effect<void>
   readonly retry: boolean
+  /** The step's number, so a fallback decision can name it in its event and its hook. */
+  readonly step?: number
+  /** What the step needs from a target; without it there is nothing to fail over to. */
+  readonly requirement?: RecoveryFallback.Requirement
 }
 
 export interface Decision {
   readonly retry: true
   readonly attempt: number
   readonly delay: number
+  /** Set when the step must continue on another target instead of retrying this one. */
+  readonly switchTo?: RecoverySchema.Target
 }
 
 /**
@@ -41,11 +49,15 @@ export interface Decision {
  * the app polling `/api/recovery/health`.
  */
 export type Observation = {
-  readonly kind: "retry_scheduled" | "paused_offline" | "auth_required" | "exhausted"
+  readonly kind: "retry_scheduled" | "paused_offline" | "auth_required" | "exhausted" | "model_switched"
   readonly failureClass: RecoverySchema.FailureClass
   readonly message: string
   readonly attempt: number
   readonly wakeAtMs?: number
+  /** For `model_switched`: the target the step moves away from. */
+  readonly from?: RecoverySchema.Target
+  /** For `model_switched`: the target the step continues on. */
+  readonly target?: RecoverySchema.Target
 }
 
 export type Observe = (observation: Observation) => Effect.Effect<void>
@@ -64,7 +76,65 @@ const consult = (hooks: Option.Option<PluginHooks.Interface>, event: RecoveryCla
     return event.classified
   })
 
-export const policy = (sessionID: SessionSchema.ID, observe: Observe = () => Effect.void) =>
+/**
+ * Picks the target a spent step continues on, and lets the `recovery.beforeFallback` hooks have their say.
+ *
+ * The chain order is the resolver's; a hook may force a target the resolver skipped or veto the switch entirely, and
+ * whatever it leaves behind is what the step runs on next. Nothing here waits: a switch is immediate, unlike a retry.
+ */
+const failover = (input: {
+  readonly policy: RecoverySchema.ResolvedPolicy
+  readonly current: RecoverySchema.Target
+  readonly failure: RecoverySchema.ClassifiedFailure
+  readonly requirement: RecoveryFallback.Requirement | undefined
+  readonly online: boolean
+  readonly sessionID: SessionSchema.ID
+  readonly step: number | undefined
+  readonly hooks: Option.Option<PluginHooks.Interface>
+  readonly capabilities: (target: RecoverySchema.Target) => Effect.Effect<RecoveryFallback.ModelCapability | undefined>
+  readonly allow: (targetKey: string) => Effect.Effect<boolean>
+  readonly visited: Array<RecoverySchema.Target>
+}) =>
+  Effect.gen(function* () {
+    // A human has to intervene; moving the step to a model that will refuse it the same way only hides that.
+    if (input.failure.action === "await_user" || input.requirement === undefined) return undefined
+    const candidates = yield* RecoveryFallback.candidates({
+      policy: input.policy,
+      current: input.current,
+      visited: input.visited,
+      requirement: input.requirement,
+      networkOnline: input.online,
+      capabilities: input.capabilities,
+      allow: input.allow,
+    })
+    const event: RecoveryBeforeFallback = {
+      sessionID: input.sessionID,
+      stepID: input.step === undefined ? "" : String(input.step),
+      from: input.current,
+      candidates,
+    }
+    if (Option.isSome(input.hooks))
+      yield* input.hooks.value
+        .trigger("recovery", "beforeFallback", event)
+        .pipe(Effect.ignoreCause({ log: "Warn", message: "A recovery beforeFallback hook failed" }))
+    if (event.allow === false) return undefined
+    const chosen = event.chosen ?? candidates.find((candidate) => candidate.skipped === undefined)?.target
+    if (chosen === undefined) return undefined
+    input.visited.push(input.current)
+    return chosen
+  })
+
+/**
+ * Answers for a target whose capabilities are not known yet — the runner resolves it from the catalog and says what it
+ * can do. What it says is remembered, so the next decision (and `/api/recovery/health`) reads it without resolving.
+ */
+export type Learn = (target: RecoverySchema.Target) => Effect.Effect<RecoveryFallback.ModelCapability | undefined>
+
+export const policy = (
+  sessionID: SessionSchema.ID,
+  observe: Observe = () => Effect.void,
+  learn?: Learn,
+) =>
   Effect.gen(function* () {
     const decide = yield* ModelRetry.policy
     // WideCode: the hardcoded retry allowance is only the fallback. When the recovery engine is in the graph, its policy
@@ -72,6 +142,12 @@ export const policy = (sessionID: SessionSchema.ID, observe: Observe = () => Eff
     const recovery = yield* Effect.serviceOption(RecoveryPolicyState.Service)
     const network = yield* Effect.serviceOption(RecoveryNetwork.Service)
     const hooks = yield* Effect.serviceOption(PluginHooks.Service)
+    const health = yield* Effect.serviceOption(RecoveryHealth.Service)
+    // Targets this step has already left behind; a step never ping-pongs back to one it gave up on.
+    const visited: Array<RecoverySchema.Target> = []
+    // Attempts are budgeted per target, so a step that moves on gets that target's fresh allowance rather than
+    // inheriting the number of attempts the previous one burned.
+    const perTarget = new Map<string, number>()
     return (input: Input) =>
       Effect.gen(function* () {
         const next = yield* decide(input)
@@ -105,7 +181,40 @@ export const policy = (sessionID: SessionSchema.ID, observe: Observe = () => Eff
               yield* network.value.waitOnline
             }
             // The class decides the ceiling: a burst throttle gets several tries, an auth failure gets one.
-            if (next.attempt > attemptsBudget(settings, classified.failureClass)) {
+            const spent = (perTarget.get(RecoverySchema.targetKey(target)) ?? 0) + 1
+            perTarget.set(RecoverySchema.targetKey(target), spent)
+            if (spent >= attemptsBudget(settings, classified.failureClass)) {
+              // This target is spent, but another authorized one may still serve the step.
+              const switched = yield* failover({
+                policy: settings,
+                current: target,
+                failure: classified,
+                requirement: input.requirement,
+                online,
+                sessionID,
+                step: input.step,
+                hooks,
+                capabilities: (target) =>
+                  Effect.gen(function* () {
+                    const known = yield* recovery.value.capabilitiesFor(target)
+                    if (known !== undefined || learn === undefined) return known
+                    const described = yield* learn(target).pipe(Effect.orElseSucceed(() => undefined))
+                    // Remember it: the resolver runs again on every decision, and the API reports the same record.
+                    if (described !== undefined) yield* recovery.value.registerCapabilities(target, described)
+                    return described
+                  }),
+                allow: Option.isSome(health) ? health.value.allow : () => Effect.succeed(true),
+                visited,
+              })
+              if (switched !== undefined) {
+                yield* observe({
+                  ...observation,
+                  kind: "model_switched",
+                  from: target,
+                  target: switched,
+                })
+                return { retry: true as const, attempt: next.attempt, delay: 0, switchTo: switched }
+              }
               const terminal =
                 classified.failureClass === "AUTH_TERMINAL" || classified.failureClass === "BILLING_OR_HARD_QUOTA"
               yield* observe({ ...observation, kind: terminal ? "auth_required" : "exhausted" })
@@ -135,7 +244,7 @@ export const policy = (sessionID: SessionSchema.ID, observe: Observe = () => Eff
       })
   })
 
-export const make = (bus: Bus.Interface, sessionID: SessionSchema.ID) =>
+export const make = (bus: Bus.Interface, sessionID: SessionSchema.ID, learn?: Learn) =>
   Effect.gen(function* () {
     // The durable state and the phone both learn about a decision here, once, at the moment it is taken.
     const observe: Observe = (observation) =>
@@ -154,6 +263,15 @@ export const make = (bus: Bus.Interface, sessionID: SessionSchema.ID) =>
             failureClass: observation.failureClass,
             message: observation.message,
           })
+        if (observation.kind === "model_switched")
+          return yield* bus.publish(RecoverySchema.Event.ModelSwitched, {
+            sessionID,
+            failureClass: observation.failureClass,
+            message: observation.message,
+            attempt: observation.attempt,
+            ...(observation.from === undefined ? {} : { from: observation.from }),
+            ...(observation.target === undefined ? {} : { target: observation.target }),
+          })
         if (observation.kind === "auth_required")
           return yield* bus.publish(RecoverySchema.Event.AuthRequired, {
             sessionID,
@@ -166,7 +284,7 @@ export const make = (bus: Bus.Interface, sessionID: SessionSchema.ID) =>
           message: observation.message,
         })
       })
-    const decide = yield* policy(sessionID, observe)
+    const decide = yield* policy(sessionID, observe, learn)
     const wait = (input: {
       readonly decision: Decision
       readonly assistantMessageID: SessionMessage.ID

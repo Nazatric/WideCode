@@ -6,7 +6,7 @@ import { Model } from "@opencode/schema/model"
 import { Provider } from "@opencode/core/provider"
 import { SessionSchema } from "@opencode/core/session/schema"
 import { PluginHooks } from "@opencode/core/plugin/hooks"
-import { RecoveryPolicyState } from "@opencode/core/recovery"
+import { RecoveryHealth, RecoveryPolicyState } from "@opencode/core/recovery"
 import { SessionRunnerRetry } from "@opencode/core/session/runner/retry"
 import { toSessionError } from "@opencode/core/session/to-session-error"
 import { Clock, Duration, Effect, Layer } from "effect"
@@ -136,6 +136,114 @@ describe("SessionRunnerRetry.policy", () => {
       // Still the outage allowance from the resolved policy: three attempts, then stop.
       expect(allowed).toEqual([true, true, false])
     }).pipe(Effect.provide(Layer.merge(RecoveryPolicyState.layer(), LayerNode.compile(PluginHooks.node)))),
+  )
+
+  it.effect("moves a spent step to the next authorized target instead of ending it", () =>
+    Effect.gen(function* () {
+      const seen: SessionRunnerRetry.Observation[] = []
+      const gemini = { providerID: "google", modelID: "gemini" }
+      // The runner answers for targets the policy has never seen, which is how a first failover becomes possible.
+      const learned: Array<string> = []
+      const policy = yield* SessionRunnerRetry.policy(
+        SessionSchema.ID.make("ses_switch"),
+        (observation) => Effect.sync(() => void seen.push(observation)),
+        (target) =>
+          Effect.sync(() => {
+            learned.push(`${target.providerID}/${target.modelID}`)
+            return { tools: true, modalities: ["text"] as const, contextLimit: 1_000_000, local: false }
+          }),
+      )
+      const attempt = (): boolean => Effect.succeed(true)
+
+      // One attempt is spent on the outage budget; the next decision has nowhere left on this target.
+      const decisions: Array<SessionRunnerRetry.Decision | { retry: false }> = []
+      for (let i = 0; i < 4 && attempt(); i++) {
+        const decision = yield* policy({
+          ...input(internal),
+          requirement: { tools: true, modalities: ["text"], estimatedPromptTokens: 1_000 },
+        })
+        decisions.push(decision)
+        if (!decision.retry) break
+        if ("switchTo" in decision && decision.switchTo) break
+      }
+
+      const switched = decisions.find((decision) => decision.retry && "switchTo" in decision)
+      expect(switched).toBeDefined()
+      expect(switched?.retry && "switchTo" in switched ? switched.switchTo : undefined).toEqual(gemini)
+      // A switch is immediate: no backoff to wait out.
+      expect(switched?.retry ? switched.delay : undefined).toBe(0)
+      // The new target starts with its own allowance: the attempts the first one burned do not follow the step.
+      const onGemini = yield* policy({
+        ...input(internal),
+        model: Model.Ref.make({ id: Model.ID.make("gemini"), providerID: Provider.ID.make("google") }),
+        requirement: { tools: true, modalities: ["text"], estimatedPromptTokens: 1_000 },
+      })
+      expect(onGemini.retry).toBe(true)
+
+      expect(learned).toContain("google/gemini")
+      // Remembered, so the next decision and the health API read it instead of resolving the model again.
+      const state = yield* RecoveryPolicyState.Service
+      expect(yield* state.capabilitiesFor(gemini)).toEqual({
+        tools: true,
+        modalities: ["text"],
+        contextLimit: 1_000_000,
+        local: false,
+      })
+      const event = seen.find((observation) => observation.kind === "model_switched")
+      expect(event?.from?.providerID).toBe("provider")
+      expect(event?.target).toEqual(gemini)
+      expect(event?.failureClass).toBe("PROVIDER_OUTAGE")
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          RecoveryPolicyState.layer({
+            fallbackChains: { "provider/model": [{ providerID: "google", modelID: "gemini" }] },
+          }),
+          LayerNode.compile(PluginHooks.node),
+        ),
+      ),
+    ),
+  )
+
+  it.effect("lets a plugin veto or force the fallback target", () =>
+    Effect.gen(function* () {
+      const hooks = yield* PluginHooks.Service
+      const forced = { providerID: "local", modelID: "llama3" }
+      const seen: SessionRunnerRetry.Observation[] = []
+      let consulted = 0
+      yield* hooks.register("recovery", "beforeFallback", (event) =>
+        Effect.sync(() => {
+          consulted++
+          event.chosen = forced
+        }),
+      )
+
+      const policy = yield* SessionRunnerRetry.policy(SessionSchema.ID.make("ses_force"), (observation) =>
+        Effect.sync(() => void seen.push(observation)),
+      )
+      const decisions: Array<SessionRunnerRetry.Decision | { retry: false }> = []
+      for (let i = 0; i < 4; i++) {
+        const decision = yield* policy({
+          ...input(internal),
+          requirement: { tools: true, modalities: ["text"], estimatedPromptTokens: 1_000 },
+        })
+        decisions.push(decision)
+        if (!decision.retry) break
+        if ("switchTo" in decision && decision.switchTo) break
+      }
+
+      expect(consulted).toBeGreaterThan(0)
+      const switched = decisions.find((decision) => decision.retry && "switchTo" in decision)
+      expect(switched?.retry && "switchTo" in switched ? switched.switchTo : undefined).toEqual(forced)
+      expect(seen.find((observation) => observation.kind === "model_switched")?.target).toEqual(forced)
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          RecoveryPolicyState.layer({ fallbackChains: { "provider/model": [{ providerID: "google", modelID: "gemini" }] } }),
+          LayerNode.compile(PluginHooks.node),
+        ),
+      ),
+    ),
   )
 
   it.effect("stops retrying transport timeouts after three attempts", () =>

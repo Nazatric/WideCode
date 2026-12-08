@@ -1,0 +1,101 @@
+# WideCode handoff
+
+Android-only AI coding app built on the OpenCode v2 engine. This file is the state of the work: what is in the
+repository, what is wired, what is verified, and what is next. Everything below is committed and pushed on
+`arena/aa64e7a7-widecode`.
+
+## What WideCode is
+
+The app carries a headless `widecode-engine-linux-arm64` binary, installs it into a PRoot Ubuntu userland inside
+`filesDir`, and talks to it over loopback HTTP as the `opencode` user (HTTP Basic auth, password generated once and
+sealed in the Android Keystore). No desktop app, no Electron/Tauri, no Termux, no root, no PC.
+
+```
+android/                     the app (Kotlin, Compose, Material 3)
+engine/                      fork of anomalyco/opencode v2 (`dev`), pruned, plus the Recovery engine
+.github/workflows/ci-engine.yml     engine typecheck, lint, and recovery/streaming/restart suites
+.github/workflows/build-android.yml linux-arm64 engine, debug APK + unit tests, tag release
+.github/scripts/annotate.py         turns a red CI log into readable annotations
+```
+
+## Milestones
+
+| Milestone | State | Evidence |
+| --- | --- | --- |
+| M0 upstream imports | **done** | `326dc18` (engine, MIT, `dev`), `8538db4` (android, MIT, `main`); `.git` stripped, licences kept, provenance in `engine/UPSTREAM.md` / `android/UPSTREAM.md` |
+| M1 schema, protocol, classifier fixes | **done** | `d013cc4`: `schema/src/recovery.ts`, `schema/src/config/recovery.ts`, `session-error.ts` failureClass/recovery, `protocol/src/groups/recovery.ts`; #58043 (in-place credential rotation), #58794 (TPM vs context overflow), #59752 (structured codes before QUOTA_TEXT), #46692 (`chunkTimeoutMs`) |
+| M2 recovery core | **done** | `d013cc4`: `packages/core/src/recovery/{index,classifier,store,health,fallback,network,policy,auth-recovery,orchestrator,reconcile}.ts`, SQLite `recovery_session_state` + `provider_health_state` |
+| M3 wiring, routes, hooks, CI | **mostly done** | `0739953`: `/api/recovery/*` handlers, `Recovery.node` in the route graph, unconditional `installRestartContinuity` (#56313), `reconcileOnBoot` sweep, `Integration.connection.forceRefresh`, retry ceilings delegated to the policy, pre-flight compaction in the orchestrator, `plugin/src/effect/recovery.ts` hooks, `ci-engine.yml`. **Not yet wired:** `runner/llm.ts`, `runner/publish-llm-event.ts`, `model.ts`, `model-retry.ts`, `projector.ts`, `compaction.ts`, `execution/restart.ts` still run on the old paths; the `recovery.*` hooks are declared and typed but nothing calls them yet |
+| M4 rebrand + v2 API client | **done** | `4c59f67`: `applicationId com.widecode.android`, name WideCode, `widecode://connect`, `cl0udly` gone from code/assets/i18n, pet screens and emoji removed, Keystore secret store, Basic-auth recovery client, `Recovery` screen in Settings |
+| M5 Android recovery surfaces + CI | **done** | `4c59f67`, `f752bd9`: `RecoveryRepository`, `AndroidNetworkMonitor`, `RecoveryWakeWorker`, `RuntimeEngineStrategy`/`ProotUbuntuEngine` (SHA-256 verified), `CrashLoopGuard`, `RecoveryStatusBanner`, `FallbackChainSettingsScreen`, `RecoveryNotificationManager`, JVM unit tests, three-job `build-android.yml` |
+| M6 handoff | **this file** | |
+
+## Commits
+
+```
+f752bd9 ci(android): upload the APK from the path it is actually written to
+c9f17b3 fix(ci): no FORCE_COLOR for spawned children; restore the Flow import
+b2e379e ci: one annotation helper, valid YAML, and a timeout that says what it saw
+a0de6da fix(android): close a nested Kotlin comment; finish removing Route.Mascot
+4b5b1e6 ci: put every failure line in one annotation; de-flake the command-login poll
+63d849f fix(ai): a hostile Retry-After must classify, not throw
+bd48b94 ci: surface failing test and Kotlin compiler lines as annotations
+fd4f2b4 ci(engine): keep test output as an artifact when a suite fails
+da04ba9 fix(ci): correct engine artifact path, restore TEAM_MEMBERS build input
+4c59f67 feat(android): rebrand to WideCode and wire the recovery UI
+0739953 feat(engine): server recovery routes, restart continuity, retry delegation, plugin hooks
+d013cc4 feat(engine): recovery schema, protocol, classifier fixes, and core recovery engine
+8538db4 chore: import upstream mistqkw/cl0udly-mobile into android/
+326dc18 chore: import upstream anomalyco/opencode v2 into engine/
+```
+
+## Verified
+
+Local (Bun 1.4.4/1.4.5, from the package directories, because upstream refuses to run tests from the root):
+
+| Suite | Result |
+| --- | --- |
+| `packages/core` `test/recovery/` | 33 pass |
+| `packages/core` recovery + runner-retry + credential + integration | 75 pass |
+| `packages/ai` provider-error, recovery-classifier, http-timeout, executor, error-partial | 130 pass |
+| `packages/server` `test/recovery-api.test.ts` | 7 pass |
+| `packages/schema` / `protocol` / `plugin` | 105 / 17 / 38 pass |
+| typecheck: all 23 retained packages | clean (core 1,156 files, server 545) |
+
+CI:
+- `ci-engine`: **green** — typecheck, lint, ai, core, server, schema+protocol+plugin.
+- `build-android`: **green** — builds `widecode-engine-linux-arm64` (aarch64 ELF, digest published), compiles the
+  Kotlin app, runs the JVM unit tests (including the 17 new WideCode tests), and uploads the debug APK.
+
+The failures that were fixed on the way are worth knowing about: they are recorded in the commit messages, and two of
+them were real product bugs rather than CI noise — a schema validation throw inside the classifier for `Retry-After:
+1e20`, and Kotlin's nested block comments swallowing a file.
+
+## Not done (next steps, in order)
+
+1. **Finish M3 wiring.** `runner/llm.ts` still retries through `SessionRunnerRetry` only. The orchestrator
+   (`Recovery.Service.tryStep`) implements failover, compaction, credential refresh, and the four loop ceilings, is
+   covered by `test/recovery/orchestrator.test.ts`, but is not yet the loop the runner uses. Wire it, then call the
+   three `recovery.*` plugin hooks from it and publish the six `recovery.*` bus events (the Android client already
+   folds them).
+2. **`projector.ts` / `compaction.ts` / `execution/restart.ts`.** They should read `RecoverySessionState` so a step
+   paused before an Android process kill resumes with its `visitedTargets` intact.
+3. **Mascot removal, part 2.** `CloudUi.kt` still draws the ambient pixel cloud used by chat and the launcher icon.
+   It is unreachable as a game/pet (those screens are gone), but the drawing code and the PNG mipmaps should become
+   vector drawables.
+4. **Source package rename.** `namespace`/Kotlin packages stay `app.ocmobile` so 33k lines compile untouched;
+   `applicationId` is `com.widecode.android`. A mechanical move to `com.widecode.android` (with `R` imports) is safe
+   once there is a slow CI job to verify it.
+5. **Signing.** The release build still uses the debug key. Add a keystore secret and wire
+   `signingConfigs.release`, then tag `v1.0.0`.
+6. **Instrumented tests.** The JVM tests cover folding, digests, crash-loop backoff, and auth encoding. The PRoot
+   install path, `ServerService`, and the network monitor need `androidTest` on a device.
+
+## Operational notes
+
+- `targetSdk = 28` is intentional: PRoot executes binaries from `filesDir`, which Android forbids from API 29 up.
+- `bun install --frozen-lockfile` works; `packages/cli/script/build.ts` needs `engine/.github/TEAM_MEMBERS` (committed)
+  and, for the linux-arm64 target, names its artifact `dist/cli-linux-arm64/bin/opencode` (not `opencode-linux-arm64`).
+- The Gradle build uses `gradle` from `gradle/actions/setup-gradle` (the repository has no `gradlew` script).
+- GitHub's log-download host is not reachable from every environment; `.github/scripts/annotate.py` exists so a red run
+  can be diagnosed through the API alone.

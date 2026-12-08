@@ -127,7 +127,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: android-unit-tests
-          path: app/build/reports/tests/testDebugUnitTest
+          # `defaults.run.working-directory` does not apply to actions, so paths stay repo-relative.
+          path: android/app/build/reports/tests/testDebugUnitTest
           if-no-files-found: ignore
           retention-days: 7
       - name: assemble debug APK
@@ -142,7 +143,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: widecode-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
 

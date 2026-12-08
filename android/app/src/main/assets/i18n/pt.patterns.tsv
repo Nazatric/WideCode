@@ -1,0 +1,70 @@
+Read (.+)	Leu $1
+Edited (.+)	Editou $1
+Wrote (.+)	Escreveu $1
+Searched for (.+)	Pesquisou por $1
+Opened (.+)	Abriu $1
+Frees up in (.+)	Libera em $1
+(\d+(?:[.,]\d)?) (MB|GB), (\d+(?:[.,]\d)?) (MB|GB) can be freed	$1 $2, $3 $4 podem ser liberados
+Free (\d+(?:[.,]\d)?) (MB|GB)	Liberar $1 $2
+Today ≈ (.+)	Hoje ≈ $1
+14 days ≈ (.+)	14 dias ≈ $1
+≈ (\S+) of (\S+)	≈ $1 de $2
+Limits from opencode\.ai, updated just now\. Costs below are list prices of (\d+) repl(?:y|ies) seen here, about (\S+) in 30 days\.	Limites do opencode.ai, atualizados agora mesmo. Os custos abaixo são preços de tabela de $1 respostas vistas aqui, cerca de $2 em 30 dias.
+Limits from opencode\.ai, updated (\d+) min ago\. Costs below are list prices of (\d+) repl(?:y|ies) seen here, about (\S+) in 30 days\.	Limites do opencode.ai, atualizados há $1 min. Os custos abaixo são preços de tabela de $2 respostas vistas aqui, cerca de $3 em 30 dias.
+Limits estimated on this device\. Costs below are list prices of (\d+) repl(?:y|ies) seen here, about (\S+) in 30 days\.	Limites estimados neste dispositivo. Os custos abaixo são preços de tabela de $1 respostas vistas aqui, cerca de $2 em 30 dias.
+Imported (\d+) notes into memory	Importou $1 notas para a memória
+Saved to (.+)	Salvo em $1
+Couldn't import: (.+)	Não foi possível importar: $1
+Couldn't save: (.+)	Não foi possível salvar: $1
+Updated to v(.+)	Atualizado para v$1
+(v\S+) is out	$1 saiu
+(\d+) helpers?	$1 assistente(s)
+(\d+) on	$1 ligado(s)
+(\d+) facts on (\d+) shelves	$1 fatos em $2 prateleiras
+(.+), too much for every chat: chats get a map of it, and OpenCode opens the shelves it needs	$1, é demais para cada chat: os chats recebem um mapa disso, e o OpenCode abre as prateleiras de que precisa.
+(.+), loaded into every chat, so OpenCode answers without opening files	$1, carregado em cada chat, então o OpenCode responde sem abrir arquivos.
+level (\d+)  ·  best (\d+)	nível $1  ·  recorde $2
+best (\d+)(.*)	recorde $1$2
+rally (\d+)	rally $1
+Working on (\d+) chats?	Trabalhando em $1 chat(s)
+Yes! (\d+) in a row	Sim! $1 seguidos
+Oops\. That was (\d+)\. Tap to try again\.	Ops. Foi $1. Toque para tentar novamente.
+(\d+) min	$1 min
+(\d+) hr (\d+) min	$1 h $2 min
+(\d+) d (\d+) hr	$1 d $2 h
+Go on with (.+)	Continuar com $1
+Version (.+)	Versão $1
+OpenCode (\S+) is kept	OpenCode $1 é mantido
+OpenCode updated to (.+)	OpenCode atualizado para $1
+Downloading OpenCode (\S+)…	Baixando OpenCode $1…
+OpenCode (\S+) is waiting for the chats to finish	OpenCode $1 está aguardando os chats terminarem.
+Testing OpenCode (\S+)…	Testando OpenCode $1…
+Switching to OpenCode (\S+)…	Mudando para OpenCode $1…
+Going back to OpenCode (\S+)…	Voltando para OpenCode $1…
+OpenCode (\S+) stays off: (.+)	OpenCode $1 permanece desativado: $2
+OpenCode (\S+) did not start, back on the previous one: (.+)	OpenCode $1 não iniciou, voltando para a anterior: $2
+Could not update OpenCode: (.+)	Não foi possível atualizar o OpenCode: $1
+Could not go back: (.+)	Não foi possível voltar: $1
+it reports version (.+)	ele informa a versão $1
+its API changed \(the app speaks OpenCode (.+)\)	a API mudou (o app fala OpenCode $1)
+the server did not answer(.*)	o servidor não respondeu$1
+(\d+)% of the 5-hour limit is used\. Free models keep working when it runs out\.	$1% do limite de 5 horas foi usado. Os modelos gratuitos continuam funcionando quando ele acabar.
+(\d+)% of the weekly limit is used\. Free models keep working when it runs out\.	$1% do limite semanal foi usado. Os modelos gratuitos continuam funcionando quando ele acabar.
+(\d+)% of the monthly limit is used\. Free models keep working when it runs out\.	$1% do limite mensal foi usado. Os modelos gratuitos continuam funcionando quando ele acabar.
+Today (.+)	Hoje $1
+14 days (.+)	14 dias $1
+Last 14 days (.+)	Últimos 14 dias $1
+Last 14 days ≈ (.+)	Últimos 14 dias ≈ $1
+Limits from opencode\.ai, the same as opencode\.ai/console, updated just now\. Costs by day and model are list prices, estimated\.	Limites do opencode.ai, os mesmos do opencode.ai/console, atualizados agora mesmo. Os custos por dia e modelo são preços de tabela, estimados.
+Limits from opencode\.ai, the same as opencode\.ai/console, updated (\d+) min ago\. Costs by day and model are list prices, estimated\.	Limites do opencode.ai, os mesmos do opencode.ai/console, atualizados há $1 min. Os custos por dia e modelo são preços de tabela, estimados.
+(\d+) lines	$1 linhas
+(\d+) pages	$1 páginas
+(.+) connected	$1 conectado
+(.+) asks	$1 pergunta
+(\d+) chats deleted	$1 chats apagados
+Next attempt in (\d+) h (\d+) min	Próxima tentativa em $1 h $2 min
+Next attempt in (\d+) min	Próxima tentativa em $1 min
+Next attempt in (\d+) s	Próxima tentativa em $1 s
+You have v(\S+)\. GitHub didn't answer, so it's not known yet if there is a newer one\.	Você tem a v$1. O GitHub não respondeu, então ainda não dá para saber se há uma mais nova.
+Show hidden providers \((\d+)\)	Mostrar provedores ocultos ($1)
+Plan (\d+)/(\d+)	Plano $1/$2

@@ -1,0 +1,17 @@
+# WideCode
+.DS_Store
+node_modules/
+*.log
+.idea/
+.vscode/
+.kotlin/
+.gradle/
+local.properties
+*.iml
+*.apk
+*.aab
+*.keystore
+*.jks
+.build/
+captures/
+.cxx/

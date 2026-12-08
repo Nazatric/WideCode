@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test"
-import { AIError, AuthenticationError, HttpContext, InvalidRequestError, ProviderInternalError, TransportError } from "@opencode/ai/effect"
+import {
+  AIError,
+  AuthenticationError,
+  HttpContext,
+  InvalidRequestError,
+  ProviderInternalError,
+  RateLimitError,
+  TransportError,
+} from "@opencode/ai/effect"
 import { ModelRetry } from "@opencode/core/model-retry"
 import { Agent } from "@opencode/schema/agent"
 import { Model } from "@opencode/schema/model"
@@ -199,6 +207,68 @@ describe("SessionRunnerRetry.policy", () => {
             fallbackChains: { "provider/model": [{ providerID: "google", modelID: "gemini" }] },
           }),
           LayerNode.compile(PluginHooks.node),
+        ),
+      ),
+    ),
+  )
+
+  it.effect("switches now instead of holding the step for a long provider wait", () =>
+    Effect.gen(function* () {
+      const gemini = { providerID: "google", modelID: "gemini" }
+      const policy = yield* SessionRunnerRetry.policy(
+        SessionSchema.ID.make("ses_impatient"),
+        () => Effect.void,
+        () => Effect.succeed({ tools: true, modalities: ["text"] as const, contextLimit: 1_000_000, local: false }),
+      )
+
+      // The provider asks for nearly two minutes before it will answer again, and another authorized target is ready
+      // right now: holding the session for the wait is time the user watches a spinner for nothing.
+      const throttled = new AIError({ reason: new RateLimitError({ message: "Wait", retryAfterMs: 110_000 }) })
+      const decision = yield* policy({
+        ...input(throttled),
+        requirement: { tools: true, modalities: ["text"], estimatedPromptTokens: 1_000 },
+      })
+
+      expect(decision.retry).toBe(true)
+      expect(decision.retry && "switchTo" in decision ? decision.switchTo : undefined).toEqual(gemini)
+      // A switch is immediate: the wait the provider asked for is not inherited by the new target.
+      expect(decision.retry ? decision.delay : undefined).toBe(0)
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          RecoveryStore.memory(),
+          RecoveryPolicyState.layer({ fallbackChains: { "provider/model": [{ providerID: "google", modelID: "gemini" }] } }),
+        ),
+      ),
+    ),
+  )
+
+  it.effect("asks the runner to keep the model it switched to when the policy pins the fallback", () =>
+    Effect.gen(function* () {
+      const policy = yield* SessionRunnerRetry.policy(
+        SessionSchema.ID.make("ses_pin"),
+        () => Effect.void,
+        () => Effect.succeed({ tools: true, modalities: ["text"] as const, contextLimit: 1_000_000, local: false }),
+      )
+
+      const decision = yield* policy({
+        ...input(internal, false),
+        requirement: { tools: true, modalities: ["text"], estimatedPromptTokens: 1_000 },
+      })
+
+      expect(decision.retry).toBe(true)
+      expect("switchTo" in decision && decision.switchTo).toEqual({ providerID: "google", modelID: "gemini" })
+      // Pinned: the session itself moves, so the next turn starts on the target that answered instead of retrying a
+      // model this step already gave up on.
+      expect(decision.retry && decision.pin).toBe(true)
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          RecoveryStore.memory(),
+          RecoveryPolicyState.layer({
+            pinFallbackForSession: true,
+            fallbackChains: { "provider/model": [{ providerID: "google", modelID: "gemini" }] },
+          }),
         ),
       ),
     ),

@@ -375,7 +375,18 @@ const layer = Layer.effect(
         if (failover !== undefined) {
           const resolved = yield* resolver.resolve(reference(failover)).pipe(Effect.orElseSucceed(() => undefined))
           if (resolved === undefined) failover = undefined
-          else model = resolved
+          else {
+            model = resolved
+          }
+        }
+        // `pinFallbackForSession`: the model the step moved to becomes the session's model, so the next turn starts
+        // where this one ended instead of proving the dead target dead all over again.
+        if (failover !== undefined && (yield* recoveryPolicy.get).pinFallbackForSession) {
+          yield* bus.publish(SessionEvent.ModelSelected, {
+            sessionID,
+            model: model.ref,
+            previous: loaded.session.model,
+          })
         }
         // Automatic compaction is judged against the window the step will actually run in: after a switch that is the
         // fallback model's window, which is often the reason the step moved at all.

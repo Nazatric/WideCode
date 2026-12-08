@@ -33,8 +33,11 @@ are deps of `SessionRunner.node`, and `runStep` passes the resolved services int
 
 **Two ceilings are live:** a step fails an attempt whose provider goes silent for `chunkTimeoutMs` (45 s default) — a
 stalled stream is a transport read failure, retryable while nothing was published — and a step that has spent
-`maxElapsedMsPerStep` (180 s) on failures starts no further hop, however many targets its chain has. The remaining
-ceilings (`fastFallbackThresholdMs`, `pinFallbackForSession`) are still unimplemented.
+`maxElapsedMsPerStep` (180 s) on failures starts no further hop, however many targets its chain has. The two switching
+ceilings are live as well: a provider that asks for a longer wait than `fastFallbackThresholdMs` (30 s) is left behind for
+a ready target instead of holding the session for it, and with `pinFallbackForSession` the model a step moved to becomes
+the session's model (published as `session.model_selected`, so the phone's header and the next turn follow it) rather than
+lasting one step.
 
 **Shared breaker:** every failure the runner judges to be about the target (outage, throttle, quota, model unavailable,
 terminal auth) is recorded in `RecoveryHealth`, so the next step — in this session, another one, or a parallel subagent —
@@ -123,7 +126,8 @@ them were real product bugs rather than CI noise — a schema validation throw i
    itself now happens (the retry decision uses the orchestrator's resolver, its per-target budgets, and its hook), but
    `execute` also owns things the loop still does its own way: `RecoverySessionState` is not persisted, so
    `visitedTargets` and the active model do not survive a process kill; the orchestrator's compaction pre-flight and
-   `RecoveryAuth` single-flight refresh are not called from the loop; and a model switch lasts one step.
+   `RecoveryAuth` single-flight refresh are not called from the loop; and a model switch lasts one step unless the
+   policy sets `pinFallbackForSession`.
 2. **`projector.ts` / `compaction.ts` / `execution/restart.ts`.** They should read `RecoverySessionState` so a step
    paused before an Android process kill resumes with its `visitedTargets` intact.
 3. **Mascot removal, part 2.** The launcher icon is now a vector (`res/drawable/ic_widecode.xml`, a bracket-and-slash

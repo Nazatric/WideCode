@@ -46,6 +46,11 @@ export interface Decision {
   readonly delay: number
   /** Set when the step must continue on another target instead of retrying this one. */
   readonly switchTo?: RecoverySchema.Target
+  /**
+   * Set when the policy asks for the new target to become the session's model. The runner publishes it; the phone then
+   * sees the switch in the session header instead of only in a recovery event.
+   */
+  readonly pin?: boolean
 }
 
 /**
@@ -302,7 +307,15 @@ export const policy = (
         }
 
         // `decide` answers with an attempt and a delay either way; `retry` is whether it would try again.
-        if (next?.retry === true) {
+        // A wait longer than the fast-fallback threshold is time the user spends watching a spinner while another
+        // authorized target is ready to serve the step: switch now instead of holding the session for it.
+        const impatient =
+          next?.retry === true &&
+          classified !== undefined &&
+          classified.action === "failover" &&
+          next.delay > (settings?.fastFallbackThresholdMs ?? Number.POSITIVE_INFINITY)
+
+        if (next?.retry === true && !impatient) {
           // The provider policy still has allowance for this target, and its schedule is the shipped retry contract:
           // recovery observes it and never truncates it. Failover starts where that policy gives up.
           if (classified !== undefined) {
@@ -316,6 +329,8 @@ export const policy = (
             })
           }
         } else if (engine !== undefined && settings?.enabled === true && classified !== undefined) {
+          // Reached either because the provider policy is done with this target, or because the wait it proposed is
+          // longer than this step is willing to make the user wait.
           // The provider policy is done with this target. Another authorized target may still serve the step — unless
           // the step has already spent its whole elapsed allowance on failures.
           if (firstFailureAtMs === undefined) firstFailureAtMs = yield* Clock.currentTimeMillis
@@ -357,7 +372,13 @@ export const policy = (
           if (switched !== undefined) {
             yield* remember(switched, { phase: "SWITCHING_TARGET" }, 1)
             yield* observe({ failureClass: classified.failureClass, message: classified.message, attempt: 1, kind: "model_switched", from: target, target: switched })
-            return { retry: true as const, attempt: 1, delay: 0, switchTo: switched }
+            return {
+              retry: true as const,
+              attempt: 1,
+              delay: 0,
+              switchTo: switched,
+              ...(settings.pinFallbackForSession ? { pin: true } : {}),
+            }
           }
           // Nowhere else to go: the step ends here, with the class that ended it on the row a restart reads. Extra
           // attempts on the same target are the provider policy's business — recovery only ever changes the target.

@@ -214,6 +214,38 @@ describe("recovery orchestrator", () => {
     }).pipe(Effect.provide(layer))
   })
 
+  it.effect("compacts pre-flight when the prompt cannot fit the target's window (#46164)", () => {
+    // The target only has a 1k window and the prompt claims 5k, so no model call may be spent before compaction.
+    const { layer } = harness({ capabilities: [{ target: claude() }] })
+    return Effect.gen(function* () {
+      const orchestrator = yield* RecoveryOrchestrator.Service
+      const state = yield* RecoveryPolicyState.Service
+      yield* state.registerCapabilities(claude(), {
+        tools: true,
+        modalities: ["text"],
+        contextLimit: 1_000,
+        local: false,
+      })
+      const calls = yield* Ref.make(0)
+      const compactions = yield* Ref.make(0)
+      const result = yield* orchestrator.execute(
+        {
+          sessionID: "ses_pre",
+          stepID: "step_pre",
+          target: claude(),
+          requirement: { tools: true, modalities: ["text"], estimatedPromptTokens: 5_000 },
+          credentialRefreshable: false,
+          compact: Effect.map(Ref.updateAndGet(compactions, (n) => n + 1), () => 500),
+        },
+        () => Effect.map(Ref.updateAndGet(calls, (n) => n + 1), () => "ok"),
+      )
+      expect(result).toBe("ok")
+      // Exactly two model calls: the pre-flight compaction, then the real one. The 5k attempt never happened first.
+      expect(yield* Ref.get(compactions)).toBe(1)
+      expect(yield* Ref.get(calls)).toBe(1)
+    }).pipe(Effect.provide(layer))
+  })
+
   it.effect("pauses instead of spending attempts while the device is offline, then resumes on reconnect", () => {
     const { layer } = harness({ online: false })
     return Effect.gen(function* () {

@@ -7,6 +7,7 @@ import type { ToolFailures, ToolHooks } from "@opencode/plugin/effect/tool"
 import type { ModelHookOptions } from "@opencode/plugin/effect/registration"
 import type { PermissionHooks } from "@opencode/plugin/effect/permission"
 import type { PushHooks } from "@opencode/plugin/effect/push"
+import type { RecoveryHooks } from "@opencode/plugin/effect/recovery"
 import { Context, Effect, Layer, Scope } from "effect"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { SessionHookMessage } from "../session/hook-message.js"
@@ -19,6 +20,7 @@ export interface Domains {
   readonly push: PushHooks
   readonly shell: ShellHooks
   readonly tool: ToolHooks
+  readonly recovery: RecoveryHooks
 }
 
 type NoFailures<Spec> = { readonly [Name in keyof Spec]: never }
@@ -31,6 +33,7 @@ interface Failures extends Record<keyof Domains, unknown> {
   readonly push: NoFailures<PushHooks>
   readonly shell: NoFailures<ShellHooks>
   readonly tool: ToolFailures
+  readonly recovery: NoFailures<RecoveryHooks>
 }
 
 const MESSAGE_HOOKS = new Set<PropertyKey>(["context", "compaction", "generate", "title"])

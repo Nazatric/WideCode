@@ -4,6 +4,7 @@ import { NodeHttpServer } from "@effect/platform-node"
 import { BrowserTunnelGateway } from "@opencode/core/experimental/browser-tunnel"
 import { Bus } from "@opencode/core/bus"
 import { SessionRestart } from "@opencode/core/session/execution/restart"
+import { Recovery } from "@opencode/core/recovery"
 import { Automation } from "@opencode/core/automation"
 import { SessionSearchBuild } from "@opencode/core/session/search-build"
 import { InstallationEvent } from "@opencode/schema/installation-event"
@@ -130,11 +131,26 @@ export const start = Effect.fn("ServerProcess.start")(function* <E, R>(
       ).pipe(Layer.provideMerge(NodeHttpServer.layerHttpServices)),
       applicationScope,
     )
-    if (lifecycle) {
-      yield* installRestartContinuity(Context.get(context, SessionRestart.Service)).pipe(
-        Effect.provideService(Scope.Scope, applicationScope),
-      )
-    }
+    // WideCode fix for upstream #56313: restart continuity used to be installed only for `--service`, so a plain
+    // `opencode serve` — which is exactly the on-device server WideCode runs — left interrupted turns unswept. The
+    // sweep only reads durable execution claims, so it is a no-op where there are none.
+    yield* installRestartContinuity(Context.get(context, SessionRestart.Service)).pipe(
+      Effect.provideService(Scope.Scope, applicationScope),
+    )
+    // The recovery reconciler resumes steps that were mid-backoff when the process died, and is idempotent.
+    yield* Context.get(context, Recovery.Service).reconcileOnBoot.pipe(
+      Effect.tap((result) =>
+        result.resumed.length === 0 && result.paused.length === 0 && result.expired.length === 0
+          ? Effect.void
+          : Effect.logInfo("recovery reconciled on boot", {
+              resumed: result.resumed.length,
+              paused: result.paused.length,
+              expired: result.expired.length,
+            }),
+      ),
+      Effect.catchCause((cause) => Effect.logWarning("recovery reconciliation failed", { cause })),
+      Effect.forkIn(applicationScope),
+    )
     // Automations run from any server process (`service`, `opencode serve`, or `--standalone`); the table holds all their state.
     yield* Effect.forkIn(Context.get(context, Automation.Service).run, applicationScope)
     // Likewise the one-time session search build, once a location has sqlite_fts on.

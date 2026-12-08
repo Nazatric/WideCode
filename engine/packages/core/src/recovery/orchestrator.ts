@@ -110,7 +110,7 @@ export interface Options {
   readonly sleep?: (millis: number) => Effect.Effect<void>
 }
 
-const attemptsBudget = (policy: Recovery.ResolvedPolicy, failureClass: Recovery.FailureClass) => {
+export const attemptsBudget = (policy: Recovery.ResolvedPolicy, failureClass: Recovery.FailureClass) => {
   switch (failureClass) {
     case "RATE_LIMIT_TRANSIENT":
       return policy.maxAttemptsPerTarget.rateLimit
@@ -163,6 +163,8 @@ export const layer = (options: Options = {}) =>
             updatedAtMs: started,
           }
           let target = state.activeModelRef
+          // The estimate shrinks as compaction succeeds, so keep it mutable for this step.
+          const requirement = { ...step.requirement }
           let compactions = 0
           let attempts = state.attempt
           const perTarget = new Map<string, number>()
@@ -210,6 +212,25 @@ export const layer = (options: Options = {}) =>
                   message: "recovery is disabled for this step",
                 },
               )
+
+            // Pre-flight context check (#46164): a prompt that cannot fit the target's window is compacted before a
+            // call is spent on a guaranteed 400, and a compaction that cannot help fails over to a larger window.
+            const capability = yield* policyState.capabilitiesFor(target)
+            if (
+              capability !== undefined &&
+              requirement.estimatedPromptTokens > capability.contextLimit &&
+              step.compact !== undefined &&
+              compactions < MAX_COMPACTION_RETRIES
+            ) {
+              compactions += 1
+              yield* persist({ phase: "COMPACTING" })
+              const estimated = yield* step.compact
+              if (estimated !== undefined && estimated < requirement.estimatedPromptTokens) {
+                requirement.estimatedPromptTokens = estimated
+                attempts += 1
+                continue
+              }
+            }
 
             const attemptID = `${step.stepID}:${attempts + 1}:${Recovery.targetKey(target)}`
             const result = yield* Effect.exit(attempt({ target, attemptID }))
@@ -333,7 +354,7 @@ export const layer = (options: Options = {}) =>
               policy,
               current: target,
               visited: [...state.visitedTargets, target],
-              requirement: step.requirement,
+              requirement,
               networkOnline: yield* network.online,
               capabilities: (target) => policyState.capabilitiesFor(target),
               allow: health.allow,

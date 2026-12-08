@@ -218,6 +218,13 @@ export interface Interface extends State.Transformable<Editor> {
       readonly connection: IntegrationConnection.Info
       readonly status: IntegrationConnection.Status | undefined
     }) => Effect.Effect<void>
+    /**
+     * WideCode: renews an OAuth/STS credential even when the stored access token still looks valid. Used after a provider
+     * answered 401/403 with a token this process believed in, which is the device-clock-skew and server-side-revocation
+     * case. The refresh is deduplicated by the credential's own cross-process lock, so concurrent subagents share one
+     * call to the identity provider.
+     */
+    readonly forceRefresh: (credentialID: Credential.ID) => Effect.Effect<boolean, AuthorizationError>
   }
   readonly oauth: {
     /** Starts a stateful OAuth attempt. */
@@ -785,6 +792,21 @@ const layer = Layer.effect(
               ),
             )
           yield* credentials.remove(credentialID)
+        }),
+        forceRefresh: Effect.fn("Integration.connection.forceRefresh")(function* (credentialID) {
+          const credential = yield* credentials.get(credentialID)
+          if (credential?.value.type !== "oauth") return false
+          const refresh = state.get().integrations.get(credential.integrationID)?.implementations.get(
+            credential.value.methodID,
+          )?.refresh
+          if (!refresh) return false
+          // `stale: () => true` bypasses the expiry check only; the credential lock still collapses concurrent calls.
+          const renewed = yield* authorize(
+            credentials.refresh(credentialID, { stale: () => true, refresh }),
+          )
+          if (renewed === undefined) return false
+          yield* credentials.update(credentialID, { value: renewed })
+          return true
         }),
         status: Effect.fn("Integration.connection.status")(function* (input) {
           const key = statusKey(input.integrationID, input.connection)

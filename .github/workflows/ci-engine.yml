@@ -1,0 +1,168 @@
+name: ci-engine
+
+# WideCode has exactly one non-Android artifact: the headless `widecode-engine-linux-arm64` binary that the app runs
+# inside its on-device PRoot Ubuntu. Everything here is the WideCode engine (a fork of anomalyco/opencode v2).
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "engine/**"
+      - ".github/workflows/ci-engine.yml"
+  pull_request:
+    paths:
+      - "engine/**"
+      - ".github/workflows/ci-engine.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Pinned to the toolchain the fork was imported with (`engine/package.json` packageManager).
+  BUN_VERSION: "1.4.4"
+  # Upstream refuses to run tests from the repository root; every test step runs inside its package.
+  FORCE_COLOR: "1"
+
+jobs:
+  typecheck:
+    name: typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: install
+        run: bun install --frozen-lockfile
+      - name: typecheck every retained package
+        shell: bash
+        run: |
+          set -euo pipefail
+          packages=(
+            schema protocol ai core server cli client util sdk plugin plugin-browser
+            codemode merman patchmark latex theme simulation tui ui
+            plugins/cloudflare-artifacts plugins/figma plugins/s3-artifacts plugins/vercel-artifacts
+          )
+          for package in "${packages[@]}"; do
+            echo "::group::typecheck ${package}"
+            (cd "packages/${package}" && bun check --no-script)
+            echo "::endgroup::"
+          done
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: install
+        run: bun install --frozen-lockfile
+      - name: lint the recovery surface
+        run: |
+          ./node_modules/.bin/oxlint \
+            packages/core/src/recovery \
+            packages/core/src/recovery.ts \
+            packages/schema/src/recovery.ts \
+            packages/schema/src/config/recovery.ts \
+            packages/protocol/src/groups/recovery.ts \
+            packages/server/src/handlers/recovery.ts \
+            packages/plugin/src/effect/recovery.ts
+
+  test-ai:
+    name: test / ai (classification + streaming)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine/packages/ai
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+        working-directory: engine
+      - name: provider failure classification, recovery classes, and chunk timeouts
+        run: |
+          bun test --timeout 30000 \
+            test/provider-error.test.ts \
+            test/recovery-classifier.test.ts \
+            test/http-timeout.test.ts \
+            test/executor.test.ts \
+            test/error-partial.test.ts
+
+  test-core:
+    name: test / core (recovery engine, restart, idempotency)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: engine/packages/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+        working-directory: engine
+      - name: recovery unit, concurrency, and SQLite restart suites
+        run: bun test --timeout 30000 test/recovery
+      - name: session runner, retry delegation, and credential/integration suites
+        run: |
+          bun test --timeout 30000 \
+            test/session-runner-retry.test.ts \
+            test/credential.test.ts \
+            test/credential-refresh.test.ts \
+            test/integration.test.ts \
+            test/integration-refresh.test.ts
+
+  test-server:
+    name: test / server (recovery API, credential rotation)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine/packages/server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+        working-directory: engine
+      - run: bun test --timeout 30000 test/recovery-api.test.ts test/flag.test.ts
+
+  test-schema-protocol-plugin:
+    name: test / schema, protocol, plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - name: schema
+        run: cd packages/schema && bun test
+      - name: protocol
+        run: cd packages/protocol && bun test
+      - name: plugin
+        run: cd packages/plugin && bun test

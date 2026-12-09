@@ -350,6 +350,12 @@ them were real product bugs rather than CI noise — a schema validation throw i
 
 ## The polish that was left after the crash fix (2026-12-09)
 
+Green run with all three: [`48372856716`](https://github.com/Nazatric/WideCode/actions/runs/48372856716) — engine built,
+Kotlin compiled, unit tests in both configurations, debug APK 19.0 MB, signed release APK 13.5 MB with the signature
+verified and every required entry present in it. Commits: `4b22ba1` (records on disk), `c0aae71` (Ubuntu base recorded
+and offered for refresh), `718ee88` (this section). The engine tests for the records change ran green on `4b22ba1`
+(run `48369596875`).
+
 Three things stood between the release build and calling it finished. All three are done; the reasoning is here
 because two of them changed behaviour rather than fixing a crash.
 

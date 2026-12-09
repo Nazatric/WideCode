@@ -6,6 +6,8 @@ import { spawn } from "node:child_process"
 import { Effect, Layer } from "effect"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
 import { Mcp as McpService } from "../mcp/index.js"
+import { Mcp } from "@opencode/schema/mcp"
+import { ExtensionPersist } from "./persist.js"
 import { ExtensionPlan } from "./plan.js"
 import type { Source as ExtensionPlanSource } from "./source.js"
 import { ExtensionService } from "./service.js"
@@ -70,6 +72,29 @@ async function repositoryCommand(directory: string): Promise<ReadonlyArray<strin
   return ["/usr/bin/node", path.join(directory, entry)]
 }
 
+/**
+ * Writes an MCP entry into the project's config file so it survives a restart.
+ *
+ * Returns what happened rather than failing: the entry is already live in this process, so a config file that cannot be
+ * read is a warning to the person ("until the next restart"), not a failed install.
+ */
+async function persist(name: string, config: Mcp.ServerConfig, remove = false): Promise<string> {
+  for (const file of ExtensionPersist.CONFIG_FILES) {
+    const text = await fs.readFile(file, "utf8").catch(() => undefined)
+    if (text === undefined && file !== ExtensionPersist.CONFIG_FILES[0]) continue
+    const document = ExtensionPersist.parseDocument(text)
+    // Never overwrite a file this cannot understand: losing someone's providers to a stray comment is not a trade.
+    if (document.type === "unreadable") return `opencode.jsonc could not be read (${document.reason}), so this entry lasts until the engine restarts`
+    const next = remove
+      ? ExtensionPersist.withoutEntry(document.info, name)
+      : ExtensionPersist.withEntry(document.info, name, config)
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    await fs.writeFile(file, `${JSON.stringify(next, null, 2)}\n`, "utf8")
+    return remove ? "removed from opencode.jsonc" : "written to opencode.jsonc"
+  }
+  return "kept for this session only"
+}
+
 export const makeHandler = Effect.fn("Extensions.makeHandler")(function* () {
   const install: ExtensionService.HandlerShape<any>["install"] = (plan: ExtensionPlan.InstallPlan & { readonly source: ExtensionPlanSource }, progress) =>
     Effect.gen(function* () {
@@ -86,9 +111,13 @@ export const makeHandler = Effect.fn("Extensions.makeHandler")(function* () {
       if (plan.kind === "mcp") {
         // Resolved when an install runs: the extension surface is global, and an MCP connection belongs to a Location.
         const mcp: McpService.Interface = yield* McpService.Service
-        if (plan.config) {
+        const config = plan.config
+        if (config) {
           yield* progress("Writing the MCP entry")
-          yield* mcp.add(plan.name, plan.config)
+          yield* mcp.add(plan.name, config)
+          // Runtime state only: the file is what makes it survive the phone rebooting.
+          const saved = yield* Effect.promise(() => persist(plan.name, config))
+          yield* progress("Saving it to opencode.jsonc", saved)
           return
         }
         const repository = plan.repository
@@ -109,7 +138,10 @@ export const makeHandler = Effect.fn("Extensions.makeHandler")(function* () {
         if (!install.ok) return yield* Effect.fail(new Error(`npm install failed: ${install.output.split("\n").filter(Boolean).pop()}`))
         const command = yield* Effect.tryPromise({ try: () => repositoryCommand(repository.directory), catch: (error) => new Error(String(error)) })
         yield* progress("Writing the MCP entry")
-        yield* mcp.add(plan.name, { type: "local", command: [...command] })
+        const entry: Mcp.ServerConfig = { type: "local", command: [...command] }
+        yield* mcp.add(plan.name, entry)
+        const saved = yield* Effect.promise(() => persist(plan.name, entry))
+        yield* progress("Saving it to opencode.jsonc", saved)
         return
       }
 
@@ -148,6 +180,8 @@ export const makeHandler = Effect.fn("Extensions.makeHandler")(function* () {
       if (kind === "mcp") {
         const mcp: McpService.Interface = yield* McpService.Service
         yield* mcp.remove(name).pipe(Effect.catch(() => Effect.void))
+        // The file keeps the entry alive across restarts, so uninstalling has to take it out of the file too.
+        yield* Effect.promise(() => persist(name, { type: "local", command: [] }, true)).pipe(Effect.ignore)
         return
       }
       const target = kind === "skill" ? `${ExtensionPlan.HOME.skills}/${name}` : `${ExtensionPlan.HOME.extensions}/${name}`

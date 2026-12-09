@@ -58,6 +58,39 @@ export const ExtensionsHandler = HttpApiBuilder.group(Api, "server.extensions", 
         const context = yield* locations.contextEffectOption(ref).pipe(Effect.orDie, Effect.scoped)
         return Option.flatMap(context, (services) => Context.getOption(services, McpService.Service))
       })
+    /**
+     * Names the engine reports a live connection for, with the reason when there is one.
+     *
+     * This is what makes the browser honest about "installed": an entry can be in the list and still be refused by the
+     * engine (a missing binary, a server that wants a sign-in), and a screen that shows a green tick over a broken
+     * connection is worse than one that shows nothing.
+     */
+    const connections = (directory: string) =>
+      Effect.gen(function* () {
+        const mcp = yield* mcpOf(directory)
+        if (Option.isNone(mcp)) return new Map<string, { status: string; error?: string }>()
+        const servers = yield* mcp.value.servers()
+        return new Map(
+          servers.map((server) => [
+            server.name as string,
+            {
+              status: server.status.status as string,
+              ...(server.status.status === "failed" || server.status.status === "needs_auth"
+                ? { error: server.status.error }
+                : {}),
+            },
+          ]),
+        )
+      }).pipe(Effect.catch(() => Effect.succeed(new Map<string, { status: string; error?: string }>())))
+
+    const withStatus = (items: ReadonlyArray<ExtensionService.Extension>, live: Map<string, { status: string; error?: string }>) =>
+      items.map((item) => {
+        if (item.kind !== "mcp") return item
+        const connection = live.get(item.name)
+        if (connection === undefined) return item
+        return { ...item, status: connection.status, ...(connection.error === undefined ? {} : { error: connection.error }) }
+      })
+
     const registry = new ExtensionRegistry.Client((url, init) =>
       Effect.runPromise(Effect.promise(() => fetch(url, init as RequestInit))).then((response) => ({
         ok: response.ok,
@@ -86,7 +119,8 @@ export const ExtensionsHandler = HttpApiBuilder.group(Api, "server.extensions", 
                 if (!known.has(server.name)) yield* extensions.adopt(server.name, server.title ?? server.name, directory)
             }).pipe(Effect.catch(() => Effect.void))
           }
-          return yield* extensions.list()
+          const live = directory ? yield* connections(directory) : new Map<string, { status: string; error?: string }>()
+          return withStatus(yield* extensions.list(), live)
         }),
       )
       .handle("extensions.catalog", (ctx) => {
@@ -115,6 +149,14 @@ export const ExtensionsHandler = HttpApiBuilder.group(Api, "server.extensions", 
               const source = ExtensionRegistry.sourceOf(server)
               const unsupported = ExtensionRegistry.unsupported(server)
               return {
+                // The registry knows what a server needs; the badges say whether this phone can give it. An entry that
+                // cannot run here says so in the same place the catalog's own warning sits.
+                badges: unsupported
+                  ? ["x86-Only Warning"]
+                  : ExtensionCatalog.badgesFor(
+                      source ? ExtensionSource.key(source) : "",
+                      ExtensionRegistry.requirementsOf(server),
+                    ),
                 name: server.name,
                 ...(server.title ? { title: server.title } : {}),
                 description: server.description,
@@ -150,6 +192,36 @@ export const ExtensionsHandler = HttpApiBuilder.group(Api, "server.extensions", 
           return yield* extensions
             .deny(ctx.params.id)
             .pipe(Effect.mapError((error) => new InvalidRequestError({ message: describe(error) })))
+        }),
+      )
+      .handle(
+        "extensions.toggle",
+        Effect.fnUntraced(function* (ctx) {
+          const record = (yield* extensions.list()).find((item) => item.id === ctx.params.id)
+          if (record === undefined) return yield* new InvalidRequestError({ message: `No extension with id ${ctx.params.id}` })
+          if (record.kind !== "mcp")
+            return yield* new InvalidRequestError({
+              message: "Only an MCP server can be switched on and off; a skill is used when the agent loads it.",
+            })
+          const name = record.name
+          const result = yield* inProject(
+            record.directory,
+            Effect.gen(function* () {
+              const mcp = yield* McpService.Service
+              yield* ctx.payload.enabled
+                ? mcp.connect(name).pipe(Effect.catch(() => Effect.void))
+                : mcp.disconnect(name).pipe(Effect.catch(() => Effect.void))
+              const server = (yield* mcp.servers()).find((item) => item.name === name)
+              return server?.status
+            }),
+          ).pipe(Effect.mapError((error) => new InvalidRequestError({ message: describe(error) })))
+          return {
+            ...record,
+            ...(result === undefined ? {} : { status: result.status as string }),
+            ...(result !== undefined && (result.status === "failed" || result.status === "needs_auth")
+              ? { error: result.error }
+              : {}),
+          }
         }),
       )
       .handle(

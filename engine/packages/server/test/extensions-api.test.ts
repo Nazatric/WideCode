@@ -90,6 +90,25 @@ it.live("a source WideCode cannot read is a 400 with a message, not a crash", ()
   }),
 )
 
+it.live("only an MCP server can be switched on and off, and an unknown id is a 400", () =>
+  Effect.gen(function* () {
+    const { call } = yield* server
+    const skill = (yield* call("POST", "/api/extensions/request", { source: "owner/skills@review" })).body as {
+      id: string
+      kind: string
+    }
+    expect(skill.kind).toBe("skill")
+
+    // A skill is not a connection: there is nothing to connect or disconnect, and saying so is cheaper than a lie.
+    const refused = yield* call("POST", `/api/extensions/${skill.id}/toggle`, { enabled: false })
+    expect(refused.status).toBe(400)
+    expect(JSON.stringify(refused.body)).toContain("Only an MCP server")
+
+    const missing = yield* call("POST", "/api/extensions/mcp:nothing-here/toggle", { enabled: true })
+    expect(missing.status).toBe(400)
+  }),
+)
+
 it.live("the registry is proxied, and an unreachable registry is an empty page rather than an error", () =>
   Effect.gen(function* () {
     const { call } = yield* server

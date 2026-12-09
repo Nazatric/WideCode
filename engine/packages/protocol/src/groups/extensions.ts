@@ -28,7 +28,18 @@ export const Record = Schema.Struct({
   updatedAt: Schema.Number,
   /** The project an MCP entry belongs to; empty for skills and plugins. */
   directory: Schema.optional(Schema.String),
+  /**
+   * The live state of an MCP connection — `connected`, `pending`, `disabled`, `failed`, `needs_auth` — read from the
+   * engine at the moment the list is served. Absent for skills and plugins, which have no connection to report.
+   */
+  status: Schema.optional(Schema.String),
+  /** Why a connection failed or wants a sign-in, when the engine says. */
+  error: Schema.optional(Schema.String),
 }).annotate({ identifier: "Extension.Record" })
+
+export const TogglePayload = Schema.Struct({
+  enabled: Schema.Boolean,
+}).annotate({ identifier: "Extension.Toggle" })
 
 export const Entry = Schema.Struct({
   id: Schema.String,
@@ -53,6 +64,8 @@ export const Server = Schema.Struct({
   source: Schema.optional(Schema.String),
   /** Why it cannot, when it cannot. */
   unsupported: Schema.optional(Schema.String),
+  /** The same badges the shipped catalog uses, so the two lists read alike. */
+  badges: Schema.Array(Schema.String),
 }).annotate({ identifier: "Extension.RegistryServer" })
 
 export const RegistryPage = Schema.Struct({
@@ -156,6 +169,20 @@ export const ExtensionsGroup = HttpApiGroup.make("server.extensions")
         identifier: "extensions.deny",
         summary: "Refuse an install",
         description: "Keeps the record so the card stops asking, and runs nothing.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("extensions.toggle", "/api/extensions/:id/toggle", {
+      params: { id: Schema.String },
+      payload: TogglePayload,
+      success: Record,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "extensions.toggle",
+        summary: "Enable or disable an installed extension",
+        description:
+          "Connects or disconnects an MCP server without uninstalling it: its entry and its files stay, and only its tools come and go.",
       }),
     ),
   )

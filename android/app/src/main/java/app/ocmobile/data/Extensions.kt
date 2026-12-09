@@ -24,12 +24,30 @@ data class Extension(
     val heavy: Boolean = false,
     val message: String = "",
     val updatedAt: Long = 0,
+    /** The engine's live view of an MCP connection: connected, pending, disabled, failed or needs_auth. */
+    val status: String? = null,
+    /** Why a connection failed or wants a sign-in. */
+    val error: String? = null,
 ) {
     val pending get() = state == "pending"
     val installing get() = state == "installing"
     val installed get() = state == "installed"
     val failed get() = state == "failed"
     val denied get() = state == "denied"
+
+    /** Whether the switch in the list applies to this row. */
+    val toggleable get() = kind == "mcp" && installed
+
+    /** The connection, in words a person can act on. */
+    val connection: String?
+        get() = when (status) {
+            "connected" -> "Connected"
+            "pending" -> "Connecting…"
+            "disabled" -> "Off"
+            "failed" -> error?.takeIf { it.isNotBlank() } ?: "Could not start"
+            "needs_auth" -> "Needs a sign-in"
+            else -> null
+        }
 
     /** One line under the name: what it costs and what it will be allowed to do. */
     val detail: String
@@ -113,6 +131,12 @@ object Extensions {
     suspend fun deny(id: String) { Graph.api.extensionDeny(id); refresh() }
 
     suspend fun remove(id: String) { Graph.api.extensionRemove(id); refresh() }
+
+    /** Switches an MCP server on or off without uninstalling it: its entry and files stay, its tools come and go. */
+    suspend fun toggle(id: String, enabled: Boolean) {
+        Graph.api.extensionToggle(id, enabled)
+        refresh()
+    }
 
     fun byName(name: String): Extension? = _installed.value.firstOrNull { it.name == name }
 

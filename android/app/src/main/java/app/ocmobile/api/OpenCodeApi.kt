@@ -348,6 +348,16 @@ class OpenCodeApi(private val prefs: Prefs) {
             call("POST", "/api/extensions/" + java.net.URLEncoder.encode(id, "UTF-8") + "/deny") ?: error("The server did not answer"),
         )
 
+    suspend fun extensionToggle(id: String, enabled: Boolean): app.ocmobile.data.Extension =
+        OcJson.decodeFromJsonElement(
+            app.ocmobile.data.Extension.serializer(),
+            call(
+                "POST",
+                "/api/extensions/" + java.net.URLEncoder.encode(id, "UTF-8") + "/toggle",
+                body = buildJsonObject { put("enabled", enabled) },
+            ) ?: error("The server did not answer"),
+        )
+
     suspend fun extensionRemove(id: String) {
         call("DELETE", "/api/extensions/" + java.net.URLEncoder.encode(id, "UTF-8"))
     }

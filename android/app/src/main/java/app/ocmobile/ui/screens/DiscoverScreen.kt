@@ -47,6 +47,7 @@ import app.ocmobile.ui.components.OcSheet
 import app.ocmobile.ui.components.OcTextField
 import app.ocmobile.ui.components.Pill
 import app.ocmobile.ui.components.SectionLabel
+import app.ocmobile.ui.components.OcSwitch
 import app.ocmobile.ui.components.SmallButton
 import app.ocmobile.ui.components.TopBar
 import app.ocmobile.ui.components.Txt
@@ -196,9 +197,24 @@ fun DiscoverScreen(nav: Nav) {
                         ExtensionCard(
                             icon = iconOf(e.kind),
                             title = e.name,
-                            sub = listOfNotNull(e.source.takeIf { it.isNotBlank() }, stateWords(e)).joinToString(" · "),
+                            // An MCP server's line is what the engine says about the connection, not just that a file
+                            // lists it: "Installed" over a connection that was refused is the lie this screen avoids.
+                            sub = listOfNotNull(
+                                e.connection ?: stateWords(e),
+                                e.source.takeIf { it.isNotBlank() },
+                            ).joinToString(" · "),
                             badge = null,
-                            tone = if (e.failed) c.danger else c.accent,
+                            tone = when {
+                                e.status == "failed" || e.status == "needs_auth" || e.failed -> c.danger
+                                e.status == "disabled" -> c.textDim
+                                else -> c.accent
+                            },
+                            trailing = {
+                                if (e.toggleable)
+                                    OcSwitch(e.status != "disabled" && e.status != null) { on ->
+                                        act("toggle") { Extensions.toggle(e.id, on) }
+                                    }
+                            },
                         ) { remove = e }
                     }
                 }
@@ -366,6 +382,7 @@ private fun ExtensionCard(
     sub: String,
     badge: String?,
     tone: androidx.compose.ui.graphics.Color,
+    trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val c = Oc.c
@@ -386,6 +403,10 @@ private fun ExtensionCard(
                 Spacer(Modifier.height(3.dp))
                 Txt(sub, size = 14.sp, color = c.textDim, maxLines = 2, lineHeight = 19.sp)
             }
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.padding(top = 6.dp)) { trailing() }
         }
     }
 }

@@ -121,6 +121,7 @@ fun HomeScreen(nav: Nav, onMenu: () -> Unit, code: Boolean = false) {
         }
         app.ocmobile.ui.components.InterruptedBanner { nav.openChat(it) }
         app.ocmobile.ui.components.AccessBanner()
+        app.ocmobile.ui.components.UpdateBanner()
         Box(Modifier.weight(1f).fillMaxWidth()) {
         // winter: snow falls behind the greeting and settles into a drift right over the input
         if (!ghost) app.ocmobile.ui.components.SnowField(Modifier.matchParentSize().graphicsLayer { alpha = 1f - prog.value * 1.6f })

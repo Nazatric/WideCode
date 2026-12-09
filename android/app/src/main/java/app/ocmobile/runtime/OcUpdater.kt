@@ -88,6 +88,18 @@ class OcUpdater(private val rt: RuntimeController, private val scope: CoroutineS
         }
     }
 
+    /**
+     * The newest build on the same major line, without downloading or installing it.
+     *
+     * This is what the on-launch banner uses: "OpenCode 1.20.0 available · Update" is a question, and the answer is a
+     * tap that runs [check]; an app that silently replaces its engine while a chat is open is a worse neighbour.
+     */
+    suspend fun look(): String? {
+        if (busy != null || Graph.devices.active() != null || !rt.paths.localSupported || !prefs.runtimeReady) return null
+        // A build that failed the smoke test is skipped for good: offering it again is asking for the same answer.
+        return withContext(Dispatchers.IO) { latest() }?.first?.takeIf { it != current && it != prefs.ocSkip }
+    }
+
     /** Back to opencode.prev. */
     suspend fun rollback() {
         val v = previous ?: return

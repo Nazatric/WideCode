@@ -84,6 +84,9 @@ class Prefs(ctx: Context) {
     var externalAccess by str("external_access", "workspace")
     /** A model that ran out is replaced and the message resent; off means the person picks (Settings → Models). */
     var autoSwitch by bool("auto_switch", true)
+    /** The last on-launch look for a newer engine or APK, and the version the banner was dismissed for. */
+    var updateLookedAt by lng("update_looked_at", 0L)
+    var updateDismissed by str("update_dismissed", "")
     fun group() = listGroup.ifBlank { if (drawerByDay) "day" else "none" }
 
     // Appearance

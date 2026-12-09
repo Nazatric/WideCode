@@ -590,6 +590,7 @@ private fun StartupCrashHost() {
     }
 }
 
+@Composable
 private fun ToastHost() {
     val c = Oc.c
     var msg by remember { mutableStateOf<String?>(null) }

@@ -70,17 +70,22 @@ def dex_descriptors(apk: zipfile.ZipFile) -> str:
 
 
 def manifest_bits(apk: zipfile.ZipFile) -> dict:
-    """The two manifest attributes that decide whether native code can run: extractNativeLibs, debuggable."""
+    """The manifest attributes that decide whether native code can run, as far as they can be read from binary XML.
+
+    The manifest is compiled to binary XML, so this is a best-effort string sweep; `aapt2 dump xmltree` in the workflow
+    is the authoritative check. Saying "unparsed" is better than printing an empty dict that looks like a clean bill.
+    """
     try:
         raw = apk.read("AndroidManifest.xml").decode("utf-16-be", "ignore")
     except KeyError:
-        return {}
+        return {"manifest": "absent"}
     found = {}
-    for name in ("extractNativeLibs", "debuggable", "name"):
-        match = re.search(re.escape(name) + r"[\x00-\x20]*([\x20-\x7e]{0,64})", raw)
+    for name in ("extractNativeLibs", "debuggable"):
+        match = re.search(re.escape(name) + r"[\x00-\x20]{0,4}([\x00-\x1f]?)", raw)
         if match:
-            found[name] = match.group(1).strip("\x00").strip()
-    return found
+            # The value follows the name in the string pool as 0 (false) / 1 (true) / 0xffffffff (unset).
+            found[name] = {"\x00": "unset", "\x01": "true", "\x02": "false"}.get(match.group(1), "?")
+    return found or {"manifest": "binary, unparsed"}
 
 
 def main() -> int:
@@ -112,9 +117,23 @@ def main() -> int:
     for name, uncompressed, _ in sorted(entries, key=lambda e: -e[1])[:10]:
         print(f"  {human(uncompressed):>10}  {name}")
 
-    print(f"manifest: {bits}")
+    print(f"manifest (best effort): {bits}")
+
+    raw_entries = sorted((name, size) for name, size, _ in entries if name.startswith("res/raw/"))
+    print(f"res/raw entries ({len(raw_entries)}):")
+    for name, size in raw_entries:
+        print(f"  {human(size):>10}  {name}")
+    res_total = sum(1 for name, _, _ in entries if name.startswith("res/"))
+    print(f"res entries in total: {res_total}")
 
     missing = [name for name in REQUIRED_FILES if name not in names]
+    # When a required file is gone, say where it went if it went anywhere: a resource that AGP renamed is a different
+    # bug from one that was never packaged, and the difference is invisible in a size total.
+    for name in list(missing):
+        stem = name.rsplit("/", 1)[-1].split(".")[0]
+        lookalikes = sorted(n for n in names if stem in n)
+        if lookalikes:
+            print(f"  {name} is absent; entries that mention '{stem}': {lookalikes[:6]}")
     absent_classes = [name for name in REQUIRED_CLASSES + tuple(extra) if name not in dex]
 
     # Annotations are the only channel out of a run that a sandbox can read: post the summary as one, in chunks.

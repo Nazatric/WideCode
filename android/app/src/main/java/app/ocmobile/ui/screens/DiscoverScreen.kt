@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import app.ocmobile.Graph
 import app.ocmobile.data.CatalogEntry
 import app.ocmobile.data.Extension
@@ -87,7 +89,7 @@ private fun Modifier.discoverCard(): Modifier {
 /** "1.2 MB" handled by the engine; here only the wording a card needs. */
 private fun stateWords(e: Extension): String = when (e.state) {
     "pending" -> "Waiting for your Allow"
-    "installing" -> "Installing…"
+    "installing" -> e.progress ?: "Installing…"
     "installed" -> "Installed"
     "failed" -> "Failed"
     "denied" -> "Denied"
@@ -120,6 +122,15 @@ fun DiscoverScreen(nav: Nav) {
     var registryBusy by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { Extensions.refresh() }
+    // An install is a long minute of apt and npm on a slow phone: while one is running, keep its step line live. The
+    // engine writes each step into the record; this is what reads it again.
+    val installing = installed.any { it.installing }
+    LaunchedEffect(installing) {
+        while (installing) {
+            delay(1_200)
+            runCatching { Extensions.refresh() }
+        }
+    }
     LaunchedEffect(kind, query) {
         Extensions.refreshCatalog(query.trim().ifBlank { null }, kind.takeIf { it != "all" })
     }
@@ -373,6 +384,20 @@ private fun PendingCard(e: Extension, busy: String?, onAllow: () -> Unit, onDeny
             Column(Modifier.weight(1f)) {
                 Txt(e.name, size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
                 Txt(stateWords(e), size = 13.sp, color = c.textDim, maxLines = 1)
+            }
+        }
+        if (e.installing) {
+            // "2 of 4 · apt-get install nodejs": the shape of the wait, not just the fact of it.
+            e.progress?.let { line ->
+                Txt(line, Modifier.padding(top = 10.dp), size = 13.sp, color = c.accent, lineHeight = 18.sp)
+            }
+            if (e.progressFraction >= 0f) {
+                Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(3.dp).clip(CircleShape).background(c.border)) {
+                    Box(
+                        Modifier.fillMaxWidth(e.progressFraction.coerceIn(0.04f, 1f)).height(3.dp)
+                            .clip(CircleShape).background(c.accent),
+                    )
+                }
             }
         }
         if (e.detail.isNotBlank()) Txt(e.detail, Modifier.padding(top = 10.dp), size = 13.sp, color = c.textDim, lineHeight = 18.sp)

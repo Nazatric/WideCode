@@ -173,6 +173,10 @@ describe("ExtensionService", () => {
       permissions: ["all_files"],
       downloadMb: 645,
       heavy: true,
+      steps: ["apt-get install openjdk-21-jdk", "download GhidraMCP"],
+      step: 0,
+      directory: "",
+      updatedAt: 0,
       message: "Installing",
       updatedAt: 0,
     }, "the agent asked to install GhidraMCP")

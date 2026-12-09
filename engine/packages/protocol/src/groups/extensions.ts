@@ -26,6 +26,9 @@ export const Record = Schema.Struct({
   downloadMb: Schema.Number,
   heavy: Schema.Boolean,
   message: Schema.String,
+  /** The provisioning steps the install will run, and which one is running (1-based; 0 before it starts). */
+  steps: Schema.optional(Schema.Array(Schema.String)),
+  step: Schema.optional(Schema.Number),
   updatedAt: Schema.Number,
   /** The project an MCP entry belongs to; empty for skills and plugins. */
   directory: Schema.optional(Schema.String),

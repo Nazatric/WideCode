@@ -32,6 +32,14 @@ export interface Extension {
   readonly downloadMb: number
   readonly heavy: boolean
   readonly message: string
+  /**
+   * The provisioning steps this install will run, as labels ("apt-get install nodejs"), and which one is running now.
+   *
+   * The first use of a language runtime is a long silent minute on a slow phone; the labels are what the card counts
+   * down, and `step` is how far it got.
+   */
+  readonly steps: ReadonlyArray<string>
+  readonly step: number
   readonly updatedAt: number
   /** The project an MCP entry belongs to; MCP connections are per-Location, skills and plugins are not. */
   readonly directory: string
@@ -145,6 +153,8 @@ export const make = Effect.fn("Extensions.make")(function* (options: Options = {
       downloadMb: Runtime.estimateMb(built.steps),
       heavy: Runtime.isHeavy(built.steps),
       message: input.reason ?? built.notes[0] ?? "Waiting for your OK",
+      steps: built.steps.map((step) => step.label),
+      step: 0,
       updatedAt: now,
       directory: input.directory ?? "",
     }
@@ -152,13 +162,13 @@ export const make = Effect.fn("Extensions.make")(function* (options: Options = {
     return record
   })
 
-  const settle = (id: string, state: State, message: string) =>
+  const settle = (id: string, state: State, message: string, step?: number) =>
     Effect.gen(function* () {
       const map = yield* Ref.get(records)
       const found = map.get(id)
       if (!found) return yield* new NotFound({ id })
       const now = yield* Clock.currentTimeMillis
-      const next: Extension = { ...found, state, message, updatedAt: now }
+      const next: Extension = { ...found, state, message, updatedAt: now, ...(step === undefined ? {} : { step }) }
       yield* put(next)
       return next
     })
@@ -179,8 +189,14 @@ export const make = Effect.fn("Extensions.make")(function* (options: Options = {
       catch: (error) => (error instanceof InvalidSource ? error : new InvalidSource({ message: String(error) })),
     })
     yield* settle(id, "installing", "Installing")
-    const progress = (label: string, output?: string) =>
-      settle(id, "installing", output ? `${label}: ${output}` : label).pipe(Effect.ignore)
+    // Each line the installer reports is one of the plan's steps, so the card can show "3 of 5" while it runs.
+    const labels = built.steps.map((step) => step.label)
+    const progress = (label: string, output?: string) => {
+      const at = labels.indexOf(label)
+      return settle(id, "installing", output ? `${label}: ${output}` : label, at < 0 ? undefined : at + 1).pipe(
+        Effect.ignore,
+      )
+    }
     const result = yield* handler.install({ ...built, directory: found.directory }, progress).pipe(
       Effect.as(true),
       Effect.catch((error) => settle(id, "failed", error.message).pipe(Effect.as(false))),
@@ -224,6 +240,8 @@ export const make = Effect.fn("Extensions.make")(function* (options: Options = {
       downloadMb: 0,
       heavy: false,
       message: "Configured in this project",
+      steps: [],
+      step: 0,
       updatedAt: now,
       directory,
     })

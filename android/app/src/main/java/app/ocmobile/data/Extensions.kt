@@ -29,6 +29,10 @@ data class Extension(
     val status: String? = null,
     /** Why a connection failed or wants a sign-in. */
     val error: String? = null,
+    /** The provisioning commands this install runs, in order ("apt-get install nodejs"). */
+    val steps: List<String> = emptyList(),
+    /** Which of them is running: 1-based, 0 before the install starts. */
+    val step: Int = 0,
 ) {
     val pending get() = state == "pending"
     val installing get() = state == "installing"
@@ -38,6 +42,23 @@ data class Extension(
 
     /** Whether the switch in the list applies to this row. */
     val toggleable get() = kind == "mcp" && installed
+
+    /**
+     * What the install is doing right now, in one line: "2 of 4 · apt-get install nodejs".
+     *
+     * The first use of a language runtime is a long silent minute on a slow phone. The step count is what makes it a
+     * wait with a shape rather than a spinner that might mean nothing.
+     */
+    val progress: String?
+        get() {
+            if (!installing) return null
+            val label = steps.getOrNull(step - 1) ?: message.takeIf { it.isNotBlank() && it != "Installing" } ?: return null
+            return if (steps.isEmpty()) label else "${step.coerceIn(1, steps.size)} of ${steps.size} · $label"
+        }
+
+    /** How far the install has got, for a bar: -1 when the plan has no steps to count. */
+    val progressFraction: Float
+        get() = if (steps.isEmpty() || !installing) -1f else (step.coerceIn(0, steps.size)).toFloat() / steps.size
 
     /** The connection, in words a person can act on. */
     val connection: String?

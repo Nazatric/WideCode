@@ -1,5 +1,6 @@
 package app.ocmobile.api
 
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -20,7 +21,8 @@ import org.junit.Test
  */
 class V2ContractTest {
     private fun fixture(name: String) = javaClass.getResource("/v2/$name.json")!!.readText()
-    private fun json(name: String): JsonObject = OcJson.parseToJsonElement(fixture(name)).jsonObject
+    private fun element(name: String): JsonElement = OcJson.parseToJsonElement(fixture(name))
+    private fun json(name: String): JsonObject = element(name).jsonObject
 
     @Test
     fun `info gives the engine version`() {
@@ -29,7 +31,8 @@ class V2ContractTest {
 
     @Test
     fun `a created session decodes with its title and directory`() {
-        val session = V2.sessions(json("session-create")).single()
+        // POST /api/session answers {location, data} with the new session itself rather than a list of one.
+        val session = V2.session(json("session-create").obj("data")!!)
         assertEquals("A new chat", session.title)
         assertTrue(session.directory.isNotEmpty())
     }
@@ -52,8 +55,8 @@ class V2ContractTest {
         assertTrue(V2.rows(json("mcp")).isEmpty())
         assertTrue(V2.permissions(json("permissions")).isEmpty())
         assertTrue(V2.questions(json("forms")).isEmpty())
-        assertTrue(V2.rows(json("catalog")).isNotEmpty())
-        assertTrue(V2.rows(json("extensions")).isEmpty())
+        assertTrue(V2.rows(element("catalog")).isNotEmpty())
+        assertTrue(V2.rows(element("extensions")).isEmpty())
         assertTrue(V2.rows(json("credentials")).isEmpty())
         assertTrue(V2.rows(json("fs-list")).isEmpty())
     }

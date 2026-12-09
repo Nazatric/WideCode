@@ -78,6 +78,7 @@ before. The `session.retry` hook still has the last word on a proposal the provi
 | M17 signed release APK (E) | **done** | `21ff253` (+fix): keystore decoded from `ANDROID_KEYSTORE_BASE64` into `$RUNNER_TEMP`, the other three secrets passed as environment-backed Gradle properties, `:app:assembleRelease`, `apksigner verify` fails the job if a supplied keystore produced a debug-signed APK, artifacts `widecode-release-apk` + `apksigner.txt`, tag release publishes it |
 | M18 MCP secrets in the Keystore (F1) | **done** | `data/ConnectorSecrets.kt`: values sealed with the phone's Keystore under `mcp.<server>.<NAME>`, handed to the engine only through the runtime MCP call (`PUT /api/experimental/mcp/:server`, which keeps its config in memory, not in the file), re-injected on every switch-on, counted — never named — in the row's subtitle; `ConnectorSecretsParseTest` covers the field's grammar |
 | M19 per-step provisioning (F2) | **done** | engine `ExtensionService` record now carries `steps` (the plan's labels) and `step` (which is running); the Discover card shows "2 of 4 · apt-get install nodejs" plus a bar, and re-reads the records every 1.2 s while anything installs; engine test + `ExtensionProgressTest` |
+| M20 skills.sh keyword search (F3) | **done** | `data/SkillSearch.kt` reads the one public endpoint (`GET https://skills.sh/api/search?q=…`, no token — the `/api/v1` ones want a Vercel OIDC token a phone cannot have), Discover grows a skills.sh section with one explicit button, and Add goes through the usual Allow card; `SkillSearchTest` pins the row shape, the drops and the install-count wording |
 | M12 limit notification (E) | **done** | `47acc23`: `data/LimitNotice.kt` (high-priority, tap → chat), `prefs.autoSwitch` in Settings → Models, auto-switch keeps resending but the notification always says which model took over |
 
 ## The v1 → v2 port (done)
@@ -138,9 +139,6 @@ as an inline "Switched to …" row where the voice changed.
 
 ## Extensions, phone files and limits: what is not done yet
 
-- **Skills worth installing.** The skills catalog is a curated list of eight repositories. The `skills.sh` /
-  `vercel-labs/skills` ecosystem search is not wired: `owner/repo@skill` installs work, discovery of *what* to install
-  is a fixed list.
 - **Nothing skill-specific is durable yet.** An installed skill lives wherever its checkout went; there is no
   "skills are gone after a reset" story to tell for it, and no update check for a skill whose upstream moved.
 - **Update banner (F).** `OcUpdater` already checks, downloads, health-tests on a spare port and swaps with a
@@ -154,6 +152,28 @@ as an inline "Switched to …" row where the voice changed.
   before this existed keeps whatever the file already says until it is edited in the dialog once.
 
 ## Commits
+
+The v2 port and everything after it, newest first (this branch; `git log --oneline` has the rest):
+
+```
+5fb9dbb fix(android): a step before the first and past the last both show the edge of the plan
+8e4f62b feat: find a skill by keyword instead of browsing a fixed list of eight
+fb82237 feat: a connector's secrets live in the Keystore, not in the config file
+234236b feat: an install says which step it is on, and how many there are
+2819b0a test(android): the two fixtures that are not objects, and a single session is not a list of one
+14696f1 ci: a failing unit test reaches the annotations; docs: the v1 to v2 map on its own page
+03d3e23 fix(android): the lane table is Fallback, not Profiles — saved setups already own that name
+8d0f07f feat(android): the account and the guest answer in one chain
+ccddf6a fix(android): the remaining v2 compile errors — imports, builders, constant order
+ce11f7a fix(android): the connectors rewrite left a brace open, so nothing below it compiled
+dd53ad3 docs: the handoff carries the v1 to v2 map and what is still open
+21ff253 build(android): a release APK signed with the repository's own key
+63682ea test(engine): a fork must not rebrand the headers the free tier depends on
+197bfe7 fix(android): Discover and Connectors say what is happening instead of spinning
+ad3d674 feat(android): the phone speaks /api/… — the v2 client port
+```
+
+Earlier work (engine, recovery, phone files, extensions):
 
 ```
 c205c6a fix(engine): put the recovery engine in the runner's context, where it can act
@@ -194,13 +214,21 @@ Local (Bun 1.4.4/1.4.5, from the package directories, because upstream refuses t
 | `packages/schema` / `protocol` / `plugin` | 105 / 17 / 38 pass |
 | typecheck: all 23 retained packages | clean (core 1,156 files, server 545) |
 
-CI (run `48345011894`, commit `2819b0a`):
+CI (run `48348875554`, commit `5fb9dbb` — the head of this branch):
 - `engine / linux-arm64`: **success** — aarch64 ELF, digest published next to it.
 - `android / unit tests + debug APK`: **success** — Kotlin compiles, the JVM unit tests pass (v2 contract, the four
   WideCode suites, the two new ones), the debug APK is uploaded, and the release build runs through `assembleRelease`,
   `apksigner verify` (v2 scheme asserted) and upload. On a run without the keystore secrets the release APK is signed
   with the debug key by design, and the workflow says so instead of failing.
 - `release / APK + engine`: skipped (only runs on `v*` tags).
+
+Signing (Milestone E), as it stands today: `assembleRelease` runs on every build. Without the four secrets — a fork's
+pull request — the release APK is signed with the debug key and the workflow prints that in the job; with
+`ANDROID_KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` set as repository secrets, the keystore is
+written to `$RUNNER_TEMP` for the length of the run and `apksigner verify --print-certs` must *not* print
+`CN=Android Debug`, and the v2 scheme must verify, or the job fails. The APK and `apksigner.txt` are uploaded as
+`widecode-release-apk` on every run, and the tag job publishes that APK rather than the debug one. No keystore has ever
+been committed, and none is in this repository.
 
 The failures that were fixed on the way are worth knowing about: they are recorded in the commit messages, and two of
 them were real product bugs rather than CI noise — a schema validation throw inside the classifier for `Retry-After:

@@ -568,6 +568,16 @@ class ChatHub(private val api: OpenCodeApi, private val events: EventHub, privat
      */
     private fun fallToFree(id: String, capped: String, name: String) {
         if (switching) return
+        // Manual switch: the retry card in the chat already offers the free models, so the one thing that must happen
+        // off-screen is the notification that says the model stopped and where to go.
+        if (!prefs.autoSwitch) {
+            switching = true
+            Graph.scope.launch {
+                app.ocmobile.data.LimitNotice.show(Graph.app, id, name)
+                switching = false
+            }
+            return
+        }
         switching = true
         Graph.scope.launch {
             try {
@@ -575,11 +585,15 @@ class ChatHub(private val api: OpenCodeApi, private val events: EventHub, privat
                 val text = last.parts.filter { it.type == "text" && it.raw.str("synthetic") != "true" }.joinToString("\n") { it.text }
                 if (text.isBlank()) return@launch
                 val next = app.ocmobile.data.Limits.nextFree(avoid = capped)
-                when {
-                    next != null -> { prefs.providerId = next.first; prefs.modelId = next.second; prefs.variant = ""; toasts.tryEmit("$name's free limit is used up — switched to ${next.third}") }
-                    capped != FreeModels.COPILOT_ID && FreeModels.copilotAvailable() && FreeModels.enableCopilot() -> toasts.tryEmit("$name's free limit is used up — switched to GitHub Copilot")
-                    else -> return@launch
+                val tookOver = when {
+                    next != null -> { prefs.providerId = next.first; prefs.modelId = next.second; prefs.variant = ""; toasts.tryEmit("$name's free limit is used up — switched to ${next.third}"); next.third }
+                    capped != FreeModels.COPILOT_ID && FreeModels.copilotAvailable() && FreeModels.enableCopilot() -> { toasts.tryEmit("$name's free limit is used up — switched to GitHub Copilot"); "GitHub Copilot" }
+                    else -> null
                 }
+                // The notification is a statement about what happened, whichever way it went: a chat that silently
+                // changed model is worse than one that stopped.
+                app.ocmobile.data.LimitNotice.show(Graph.app, id, name, tookOver)
+                if (tookOver == null) return@launch
                 edit(Graph.app, id, last, text, emptyList())
             } catch (e: Exception) {
                 toasts.tryEmit(e.message ?: "Could not switch the model")

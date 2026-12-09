@@ -237,6 +237,12 @@ fun CapabilitiesScreen(nav: Nav) {
             SettingsGroup {
                 SettingsRow("Model", subtitle = Graph.catalog.selectedLabel(), icon = Ic.Cpu, onClick = { modelSheet = true })
                 SettingsRow("Models & small model", icon = Ic.Sparkle, onClick = { nav.push(Route.Models) })
+                SettingsRow(
+                    "Auto-switch on a limit",
+                    subtitle = if (prefs.autoSwitch) "A used-up model is replaced and the message resent" else "You pick the next model; the notification waits",
+                    icon = Ic.Refresh,
+                    trailing = { OcSwitch(prefs.autoSwitch) { prefs.autoSwitch = it } },
+                )
             }
             Spacer(Modifier.height(16.dp))
             SettingsGroup {

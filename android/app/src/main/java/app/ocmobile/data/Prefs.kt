@@ -82,6 +82,8 @@ class Prefs(ctx: Context) {
     var discoverOffered by bool("discover_offered", false)
     /** PhoneFiles.Mode key: workspace | read | full. Sent to the engine as WIDECODE_EXTERNAL_ACCESS. */
     var externalAccess by str("external_access", "workspace")
+    /** A model that ran out is replaced and the message resent; off means the person picks (Settings → Models). */
+    var autoSwitch by bool("auto_switch", true)
     fun group() = listGroup.ifBlank { if (drawerByDay) "day" else "none" }
 
     // Appearance

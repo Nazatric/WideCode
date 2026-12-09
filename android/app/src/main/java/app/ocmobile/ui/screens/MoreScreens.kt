@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.ocmobile.BuildConfig
 import app.ocmobile.Graph
+import app.ocmobile.data.ConnectorSecrets
 import app.ocmobile.data.Extensions
 import app.ocmobile.api.OcJson
 import app.ocmobile.api.str
@@ -143,7 +144,11 @@ fun ConnectorsScreen(nav: Nav) {
                         s.forEach { (name, v) ->
                             val st = (v as? JsonObject)?.str("status") ?: "unknown"
                             val on = st == "connected"
-                            SettingsRow(name, subtitle = (v as? JsonObject)?.str("error") ?: st.replace('_', ' '), icon = Ic.Puzzle, trailing = {
+                            val subtitle = listOfNotNull(
+                                (v as? JsonObject)?.str("error") ?: st.replace('_', ' '),
+                                ConnectorSecrets.summary(name),
+                            ).joinToString(" · ")
+                            SettingsRow(name, subtitle = subtitle, icon = Ic.Puzzle, trailing = {
                                 OcSwitch(on) { want ->
                                     // Through the extension API when the engine knows this server: that is what writes the
                                     // switch into opencode.jsonc, so "off" survives a restart instead of coming back on.
@@ -152,6 +157,9 @@ fun ConnectorsScreen(nav: Nav) {
                                         runCatching {
                                             if (known != null) Extensions.toggle(known.id, want)
                                             else if (want) Graph.api.mcpConnect(name) else Graph.api.mcpDisconnect(name)
+                                            // A connector with saved secrets is started by handing them over again: the
+                                            // engine's config does not carry them, so a plain connect would start it bare.
+                                            if (want) ConnectorSecrets.connect(name)
                                         }.onFailure { Graph.chats.toasts.tryEmit(it.message ?: "Could not switch $name") }
                                         load()
                                     }
@@ -173,22 +181,49 @@ private fun AddConnectorDialog(onDone: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("remote") }
     var target by remember { mutableStateOf("") }
+    var secrets by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     OcDialog("Add connector", onDone, "Add", {
-        val cfg = if (kind == "remote") buildJsonObject { put("type", "remote"); put("url", target.trim()); put("enabled", true) }
-        else buildJsonObject {
-            put("type", "local"); put("enabled", true)
-            putJsonArray("command") { target.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.forEach { add(JsonPrimitive(it)) } }
-        }
-        scope.launch {
-            runCatching { Graph.api.patchConfig(buildJsonObject { put("mcp", buildJsonObject { put(name.trim(), cfg) }) }); Graph.api.mcpAdd(name.trim(), cfg) }
-                .onSuccess { onDone() }.onFailure { error = it.message }
+        val server = name.trim()
+        val (values, bad) = ConnectorSecrets.parse(secrets)
+        if (bad.isNotEmpty()) {
+            // A line that is neither KEY=VALUE nor Name: value is not guessed at, because guessing wrong hides a token
+            // in a header nobody sends.
+            error = "Not a KEY=VALUE line: ${bad.first()}"
+        } else {
+            val cfg = if (kind == "remote") buildJsonObject { put("type", "remote"); put("url", target.trim()); put("enabled", true) }
+            else buildJsonObject {
+                put("type", "local"); put("enabled", true)
+                putJsonArray("command") { target.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.forEach { add(JsonPrimitive(it)) } }
+            }
+            scope.launch {
+                runCatching {
+                    // Two calls on purpose: the file gets the entry without the values, and the running engine gets
+                    // them in memory, where a connected server needs them and a copied config cannot find them.
+                    ConnectorSecrets.put(server, values)
+                    Graph.api.patchConfig(buildJsonObject { put("mcp", buildJsonObject { put(server, cfg) }) })
+                    Graph.api.mcpAdd(server, ConnectorSecrets.inject(server, cfg))
+                }.onSuccess { onDone() }.onFailure { error = it.message }
+            }
         }
     }) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OcTextField(name, { name = it }, placeholder = "Name (e.g. github)")
             Segmented(listOf("remote" to "Remote URL", "local" to "Local command"), kind, { kind = it })
             OcTextField(target, { target = it }, placeholder = if (kind == "remote") "https://…/mcp" else "npx -y @modelcontextprotocol/server-everything", mono = true)
+            OcTextField(
+                secrets,
+                { secrets = it },
+                placeholder = if (kind == "remote") "Secrets, one per line: GITHUB_TOKEN=… or X-Api-Key: …" else "Environment, one per line: API_KEY=…",
+                singleLine = false,
+                minLines = 2,
+                mono = true,
+            )
+            Txt(
+                "Secrets are sealed with the phone's Keystore and handed to the engine only while the connector runs; " +
+                    "the config file keeps the command, not the values.",
+                size = 13.sp, color = Oc.c.textDim, lineHeight = 18.sp,
+            )
             error?.let { Txt(it, size = 14.sp, color = Oc.c.danger) }
         }
     }

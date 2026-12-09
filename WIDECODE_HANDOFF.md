@@ -76,6 +76,8 @@ before. The `session.retry` hook still has the last word on a proposal the provi
 | M15 Discover + Connectors fixed (C) | **done** | `197bfe7`: Connectors bounded at 8 s with a sentence per outcome (starting / unreachable / failed) and Try again / Start the engine; the switch writes `disabled` through `extensions.toggle`; Discover paints the shipped `res/raw/catalog.json` (generated from the engine's catalog, 12 MCP + 8 skills) before the engine answers, and tells "no match", "failed" and "loading" apart |
 | M16 free-tier header guard (D1) | **done** | `63682ea`: `providerHeaders()` in `core/src/session/model-request.ts` is the single place the outbound headers are built; `free-tier-headers.test.ts` asserts the `opencode/` prefix survives any name, the client header stays `opencode`, every affinity header is present, and nothing in the tree names the app `widecode` |
 | M17 signed release APK (E) | **done** | `21ff253` (+fix): keystore decoded from `ANDROID_KEYSTORE_BASE64` into `$RUNNER_TEMP`, the other three secrets passed as environment-backed Gradle properties, `:app:assembleRelease`, `apksigner verify` fails the job if a supplied keystore produced a debug-signed APK, artifacts `widecode-release-apk` + `apksigner.txt`, tag release publishes it |
+| M18 MCP secrets in the Keystore (F1) | **done** | `data/ConnectorSecrets.kt`: values sealed with the phone's Keystore under `mcp.<server>.<NAME>`, handed to the engine only through the runtime MCP call (`PUT /api/experimental/mcp/:server`, which keeps its config in memory, not in the file), re-injected on every switch-on, counted — never named — in the row's subtitle; `ConnectorSecretsParseTest` covers the field's grammar |
+| M19 per-step provisioning (F2) | **done** | engine `ExtensionService` record now carries `steps` (the plan's labels) and `step` (which is running); the Discover card shows "2 of 4 · apt-get install nodejs" plus a bar, and re-reads the records every 1.2 s while anything installs; engine test + `ExtensionProgressTest` |
 | M12 limit notification (E) | **done** | `47acc23`: `data/LimitNotice.kt` (high-priority, tap → chat), `prefs.autoSwitch` in Settings → Models, auto-switch keeps resending but the notification always says which model took over |
 
 ## The v1 → v2 port (done)
@@ -136,10 +138,6 @@ as an inline "Switched to …" row where the voice changed.
 
 ## Extensions, phone files and limits: what is not done yet
 
-- **Provisioning progress.** An install reports which step is running and the tail of its output, and the Discover card
-  shows the state, but the *first* use of a language runtime (`apt-get install nodejs npm`, `uv`, OpenJDK 21) is a
-  long silent minute on a slow phone. The plan already carries the steps; what is missing is a per-step progress bar in
-  the card instead of one line of text.
 - **Skills worth installing.** The skills catalog is a curated list of eight repositories. The `skills.sh` /
   `vercel-labs/skills` ecosystem search is not wired: `owner/repo@skill` installs work, discovery of *what* to install
   is a fixed list.
@@ -150,9 +148,10 @@ as an inline "Switched to …" row where the voice changed.
   today an available engine build surfaces in Settings → Server, not on the chat screen.
 - **PRoot CLI refresh.** `runtime/*` installs the toolchain once; a later `radare2`/`jadx`/`Ghidra` version is only
   fetched by an install that asks for it. Nothing checks those for updates.
-- **Keystore-backed env for MCP entries.** `envKeys` exists in the install plan and the service stores permissions, but
-  secrets for MCP server environments are still written to `opencode.json` in clear; moving them to the app's
-  `SecretStore` needs a resolver the engine can call.
+- **MCP secrets have one honest caveat.** They are sealed at rest and never written to `opencode.jsonc`, but while a
+  connector is connected its server process is started with them in its environment, so they are in the engine's memory
+  for that time. Disconnecting drops them; the store re-injects them on the next switch-on. A connector that was added
+  before this existed keeps whatever the file already says until it is edited in the dialog once.
 
 ## Commits
 
@@ -195,10 +194,13 @@ Local (Bun 1.4.4/1.4.5, from the package directories, because upstream refuses t
 | `packages/schema` / `protocol` / `plugin` | 105 / 17 / 38 pass |
 | typecheck: all 23 retained packages | clean (core 1,156 files, server 545) |
 
-CI:
-- `ci-engine`: **green** — typecheck, lint, ai, core, server, schema+protocol+plugin.
-- `build-android`: **green** — builds `widecode-engine-linux-arm64` (aarch64 ELF, digest published), compiles the
-  Kotlin app, runs the JVM unit tests (including the 17 new WideCode tests), and uploads the debug APK.
+CI (run `48345011894`, commit `2819b0a`):
+- `engine / linux-arm64`: **success** — aarch64 ELF, digest published next to it.
+- `android / unit tests + debug APK`: **success** — Kotlin compiles, the JVM unit tests pass (v2 contract, the four
+  WideCode suites, the two new ones), the debug APK is uploaded, and the release build runs through `assembleRelease`,
+  `apksigner verify` (v2 scheme asserted) and upload. On a run without the keystore secrets the release APK is signed
+  with the debug key by design, and the workflow says so instead of failing.
+- `release / APK + engine`: skipped (only runs on `v*` tags).
 
 The failures that were fixed on the way are worth knowing about: they are recorded in the commit messages, and two of
 them were real product bugs rather than CI noise — a schema validation throw inside the classifier for `Retry-After:

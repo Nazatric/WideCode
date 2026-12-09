@@ -81,6 +81,85 @@ before. The `session.retry` hook still has the last word on a proposal the provi
 | M20 skills.sh keyword search (F3) | **done** | `data/SkillSearch.kt` reads the one public endpoint (`GET https://skills.sh/api/search?q=…`, no token — the `/api/v1` ones want a Vercel OIDC token a phone cannot have), Discover grows a skills.sh section with one explicit button, and Add goes through the usual Allow card; `SkillSearchTest` pins the row shape, the drops and the install-count wording |
 | M12 limit notification (E) | **done** | `47acc23`: `data/LimitNotice.kt` (high-priority, tap → chat), `prefs.autoSwitch` in Settings → Models, auto-switch keeps resending but the notification always says which model took over |
 
+## The signed release APK that would not start (2026-12-09)
+
+### What the numbers were
+
+Run `48348875554` uploaded two APKs. Measured from the GitHub artifacts API (the artifact host is not reachable from
+every sandbox, so these are the recorded sizes rather than a re-download):
+
+| APK | artifact | inside (uncompressed) |
+| --- | --- | --- |
+| `widecode-debug-apk` | 19,316,356 B | 46.5 MB: 42.6 MB dex (15 files), res 2.4 MB, lib 328 KB, assets 581 KB |
+| `widecode-release-apk` | 4,900,402 B | ~never measured — it did not survive long enough to matter |
+
+The release APK was **4.8 MB against the debug build's 19.3 MB**, and it closed the moment it was opened on a phone. The
+60 MB figure is the *installed* debug app (extracted native libraries, profile data and a dex set that is not optimized),
+not the APK; the APK difference was 14.5 MB.
+
+### The exact root cause
+
+The only structural difference between the two builds was R8: `isMinifyEnabled = true` and `isShrinkResources = true`
+in `buildTypes.release`, driven by a rules file with five `-dontwarn` lines, one `-keepclassmembers` and one Firebase
+keep. CI reproduced that configuration exactly — inline, from the rules in force at `d86807f`, with `-printusage` —
+and R8 reported what it had thrown away:
+
+```
+R8 removed 18537 classes under the shipped rules
+  8633 × Compose runtime          1885 × Firebase / ML Kit registration
+   545 × WorkManager (workers are instantiated from the class name in its database)
+   447 × kotlinx.serialization (serializers are found through `$$serializer` by name)
+   172 × the app's own classes     35 × OkHttp's platform lookup
+     8 × AndroidX startup initialisers
+```
+
+`-keepclassmembers class app.ocmobile.** { *; }` keeps *members*; it does not keep the classes themselves, so 172 of the
+app's own classes and 447 serialization classes were free to go, and so were the whole of WorkManager's worker plumbing
+(which this app uses for `RecoveryWakeWorker`, woken from a class name stored in WorkManager's database), OkHttp's
+platform lookup and AndroidX's startup initialisers. Whether the launch died in the serializer lookup, the WorkManager
+initialiser, the OkHttp platform probe or one of the 172 app classes cannot be pinned further without the phone — which
+is exactly why the crash screen below exists. What the 18,537 number establishes is that the configuration removed the
+launch path's own plumbing, not that it trimmed dead code.
+
+### The fix
+
+* **Shrinking is off by default** (`isMinifyEnabled = false`, `isShrinkResources = false`), gated behind
+  `-Pwidecode.minify=true` for a day when somebody can watch a minified build start on a real phone. `isDebuggable =
+  false` is now stated outright. Commit `74003e6`.
+* **`proguard-rules.pro` carries the complete keep set** that a minified build needs: every `ListenableWorker` subclass,
+  the serialization plugin's generated `$$serializer`/`Companion` members, the app's entry points, OkHttp's platform
+  implementations, Coil, the Firebase `ComponentRegistrar` constructor, plus the attributes a crash report needs. The
+  rules are inert while shrinking is off and load-bearing the moment it is not.
+* The new release APK measures **13.5 MB on disk, 35.7 MB uncompressed** (dex 31.7 MB across three files, res 2.4 MB,
+  lib 328 KB, assets 594 KB) — about 5.8 MB smaller than debug for the same code, because release drops debug-only
+  library variants, and no smaller than that because nothing is removed.
+
+### Why it will not happen silently again
+
+* **`apk_report.py`** runs in CI on both APKs and posts, as annotations and to the log: size, the split across dex / lib /
+  res / assets / META-INF, the ten largest entries, whether AGP applied resource path shortening, and whether anything an
+  install cannot start without is missing — the manifest, `classes.dex`, the four PRoot libraries, the shipped catalog
+  (checked by *content*, `builtin:phone` and `leanrea`, because release renames `res/raw/catalog.json` to a short path),
+  ELF magic in the PRoot chain, and the DEX descriptors for `OcApp`, `MainActivity`, `Graph`, `Prefs`,
+  `RuntimeController`, `Json` and `OkHttpClient`. It fails the build on a miss.
+* **The first version of that check was wrong**, and the record matters: it looked for `res/raw/catalog.json` by path and
+  failed the release build, when AGP's resource path shortening (156 renamed entries in this APK) had simply moved it.
+  Content checks replaced path checks; a size that looks right and a resource that is present under a name nobody greps
+  for are the same trap from opposite sides.
+* **A crash is no longer silent.** `BugReport` records the launch timestamp with the trace, and the next launch opens a
+  "WideCode closed on launch" dialog with the trace, a Copy button and a one-tap bug report — but only when the crash was
+  within five seconds of *that* launch (`isStartupCrash`, unit-tested), so a crash an hour into a session is not dressed
+  up as a startup failure.
+* CI runs the unit suite, treats a missing `:app:testReleaseUnitTest` task as a stated fact rather than a failure (AGP
+  9.4.1 builds unit tests for the default test build type only), refuses to publish a debuggable release APK, and checks
+  the signature with `apksigner verify --verbose`.
+* `ReleasePackagingTest` holds the invariants as source: shrinking stays opt-in, the keep rules stay in the file, the
+  manifest keeps `extractNativeLibs="true"`, and `jniLibs.useLegacyPackaging` stays on so PRoot's executables are
+  extracted to disk.
+
+Green run: **`48366436354`** (commit `9ab70b3`) — engine built, Kotlin compiled, unit tests pass, debug APK 19.0 MB,
+release APK 13.5 MB, signature verified, both reports attached, `release / APK + engine` skipped as always on a branch.
+
 ## The v1 → v2 port (done)
 
 The app used to launch upstream OpenCode 1.19.4 and speak its 1.x surface. It now launches **this** engine and speaks

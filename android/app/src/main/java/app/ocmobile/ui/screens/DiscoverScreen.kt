@@ -50,6 +50,7 @@ import app.ocmobile.ui.components.Pill
 import app.ocmobile.ui.components.SectionLabel
 import app.ocmobile.ui.components.OcSwitch
 import app.ocmobile.ui.components.SmallButton
+import app.ocmobile.ui.components.Spinner
 import app.ocmobile.ui.components.TopBar
 import app.ocmobile.ui.components.Txt
 import app.ocmobile.ui.components.tap
@@ -106,7 +107,8 @@ fun DiscoverScreen(nav: Nav) {
     val scope = rememberCoroutineScope()
     val installed by Extensions.installed.collectAsState()
     val unavailable by Extensions.unavailable.collectAsState()
-    val catalog by Extensions.catalog.collectAsState()
+    val catalogStatus by Extensions.catalogStatus.collectAsState()
+    val catalogError by Extensions.catalogError.collectAsState()
     var kind by remember { mutableStateOf("all") }
     var query by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -152,7 +154,10 @@ fun DiscoverScreen(nav: Nav) {
 
     val pending = installed.filter { it.pending || it.installing }
     val settled = installed.filter { !it.pending && !it.installing }
-    val shown = catalog.filter { kind == "all" || it.kind == kind }
+    // The live catalog when it answered, the copy inside the APK until then: the list is never empty just because the
+    // phone is still starting its engine.
+    val shown = Extensions.browse(query, kind)
+    val fromShipped = catalogStatus != Extensions.Status.Loaded
 
     Column(Modifier.fillMaxSize().screenBackdrop("Discover1")) {
         TopBar(
@@ -242,17 +247,42 @@ fun DiscoverScreen(nav: Nav) {
                 }
             }
 
-            SectionLabel(if (query.isBlank()) "Catalog" else "Matching “$query”")
+            SectionLabel(
+                if (query.isBlank()) "Catalog" else "Matching “$query”",
+                trailing = if (fromShipped && shown.isNotEmpty()) "shipped copy" else null,
+            )
             Column(Modifier.padding(horizontal = 16.dp)) {
                 SearchPill(query, { query = it }, Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(10.dp))
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Three different silences, said differently: a search with no hit, an engine that refused, and a
+                // catalog that has not answered yet all used to read "nothing matches", which was wrong twice.
                 if (shown.isEmpty()) {
-                    Txt(
-                        "Nothing in the shipped catalog matches. Try the registry below, or add a link.",
-                        Modifier.padding(horizontal = 4.dp), size = 15.sp, color = c.textDim, lineHeight = 21.sp,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
+                        when {
+                            query.isNotBlank() -> Txt(
+                                "Nothing matches “$query”. Try the registry below, or add a link.",
+                                size = 15.sp, color = c.textDim, lineHeight = 21.sp,
+                            )
+                            catalogStatus == Extensions.Status.Failed -> Txt(
+                                "${catalogError ?: "The catalog did not load"}. The shipped copy is empty too.",
+                                size = 15.sp, color = c.danger, lineHeight = 21.sp,
+                            )
+                            catalogStatus == Extensions.Status.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spinner(18.dp, stroke = 2.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Txt("Loading the catalog…", size = 15.sp, color = c.textDim)
+                            }
+                            else -> Txt(
+                                "The engine's catalog is empty. Try the registry below, or add a link.",
+                                size = 15.sp, color = c.textDim, lineHeight = 21.sp,
+                            )
+                        }
+                        if (catalogStatus == Extensions.Status.Failed) {
+                            SmallButton("Try again") { scope.launch { Extensions.refreshCatalog(query.trim().ifBlank { null }, kind.takeIf { it != "all" }) } }
+                        }
+                    }
                 }
                 shown.forEach { entry ->
                     val state = Extensions.stateOf(entry.name)

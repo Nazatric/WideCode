@@ -23,6 +23,15 @@ import { ServerFetch } from "../src/fetch"
 
 const FIXTURES = path.join(import.meta.dir, "../../../../android/app/src/test/resources/v2")
 
+/**
+ * The catalog the app can show before the engine answers.
+ *
+ * `Discover` paints from this file, so it is never empty while the local server boots; the live catalog replaces it once
+ * it arrives. It is written by this test from the shipped catalog, so the offline copy cannot drift from what the
+ * engine would have offered.
+ */
+const SHIPPED = path.join(import.meta.dir, "../../../../android/app/src/main/res/raw/catalog.json")
+
 /** Ids, clocks and the machine's own paths change on every run; they are the one a fixture cannot pin. */
 const VOLATILE = new Set(["pid", "hostname", "projectID", "subpath", "directory", "tmp", "urls", "id", "sessionID", "messageID"])
 
@@ -117,6 +126,18 @@ it.live("the Android fixtures still match what this engine sends", () =>
       expect([200, 204].includes(answer.status)).toBe(true)
       captured[route.name] = normalize(answer.body ?? null)
     }
+    // The offline catalog: ids, names and badges as shipped, unmasked because every one of them is stable.
+    const catalog = yield* call("GET", "/api/extensions/catalog")
+    expect(catalog.status).toBe(200)
+    const shipped = `${JSON.stringify(catalog.body, null, 2)}\n`
+    if (update) {
+      yield* Effect.promise(() => fs.mkdir(path.dirname(SHIPPED), { recursive: true }))
+      yield* Effect.promise(() => fs.writeFile(SHIPPED, shipped))
+    } else {
+      const committed = yield* Effect.promise(() => fs.readFile(SHIPPED, "utf8").catch(() => undefined))
+      expect({ shippedCatalog: committed === shipped }).toEqual({ shippedCatalog: true })
+    }
+
     // A session's messages and its detail view are the two shapes the chat decodes on every open.
     const created = yield* call("POST", "/api/session", { title: "Contract chat" })
     const sessionID = (created.body as { data: { id: string } }).data.id

@@ -3,6 +3,7 @@ package app.ocmobile.data
 import app.ocmobile.Graph
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 
 /**
@@ -124,15 +125,95 @@ object Extensions {
     private val _catalog = MutableStateFlow<List<CatalogEntry>>(emptyList())
     val catalog: StateFlow<List<CatalogEntry>> = _catalog
 
+    /**
+     * Whether the catalog has ever answered.
+     *
+     * `Discover` has to tell three different silences apart: the engine is still starting, the engine refused, and the
+     * search simply has no match. Saying "nothing matches" for all three is a lie in two of them.
+     */
+    private val _catalogStatus = MutableStateFlow(Status.Idle)
+    val catalogStatus: StateFlow<Status> = _catalogStatus
+    private val _catalogError = MutableStateFlow<String?>(null)
+    val catalogError: StateFlow<String?> = _catalogError
+
+    private val _installedStatus = MutableStateFlow(Status.Idle)
+    val installedStatus: StateFlow<Status> = _installedStatus
+    private val _installedError = MutableStateFlow<String?>(null)
+    val installedError: StateFlow<String?> = _installedError
+
+    enum class Status { Idle, Loading, Loaded, Failed }
+
+    /** How long a catalog or status call may take before the screen shows the engine as unresponsive. */
+    private const val TIMEOUT_MS = 8_000L
+
+    /**
+     * The catalog that ships inside the APK.
+     *
+     * Written from the engine's own catalog by `android-contract.test.ts`, so it cannot drift: same 12 MCP servers and
+     * 8 skills, same badges. It is what `Discover` paints on the first frame, while the local server is still booting.
+     */
+    val shipped: List<CatalogEntry> by lazy { loadShipped() }
+
+    private fun loadShipped(): List<CatalogEntry> = runCatching {
+        Graph.app.resources.openRawResource(app.ocmobile.R.raw.catalog).use { stream ->
+            app.ocmobile.api.OcJson.decodeFromString(
+                kotlinx.serialization.builtins.ListSerializer(CatalogEntry.serializer()),
+                stream.readBytes().toString(Charsets.UTF_8),
+            )
+        }
+    }.getOrElse { emptyList() }
+
     suspend fun refresh() {
+        if (_installedStatus.value == Status.Loading) return
+        _installedStatus.value = Status.Loading
         // The directory is what lets the engine adopt the MCP servers this project's opencode.json already lists.
-        runCatching { Graph.api.extensions(CHAT_DIR) }
-            .onSuccess { _installed.value = it; _unavailable.value = false }
-            .onFailure { _unavailable.value = (it as? app.ocmobile.api.ApiException)?.code == 404 }
+        runCatching { withTimeout(TIMEOUT_MS) { Graph.api.extensions(CHAT_DIR) } }
+            .onSuccess {
+                _installed.value = it
+                _unavailable.value = false
+                _installedError.value = null
+                _installedStatus.value = Status.Loaded
+            }
+            .onFailure { error ->
+                _unavailable.value = (error as? app.ocmobile.api.ApiException)?.code == 404
+                _installedError.value = describe(error)
+                _installedStatus.value = Status.Failed
+            }
     }
 
     suspend fun refreshCatalog(q: String? = null, kind: String? = null) {
-        runCatching { Graph.api.extensionCatalog(q, kind) }.onSuccess { _catalog.value = it }
+        _catalogStatus.value = Status.Loading
+        runCatching { withTimeout(TIMEOUT_MS) { Graph.api.extensionCatalog(q, kind) } }
+            .onSuccess {
+                _catalog.value = it
+                _catalogError.value = null
+                _catalogStatus.value = Status.Loaded
+            }
+            .onFailure { error ->
+                _catalogError.value = describe(error)
+                _catalogStatus.value = Status.Failed
+            }
+    }
+
+    /** What a person can read as the reason a page did not load. */
+    fun describe(error: Throwable): String = when {
+        error is kotlinx.coroutines.TimeoutCancellationException -> "The engine did not answer in time"
+        error is app.ocmobile.api.ApiException && error.code == 404 -> "This engine build has no extension API"
+        error is java.io.IOException -> "The engine is not reachable yet"
+        else -> error.message?.takeIf { it.isNotBlank() } ?: "Could not reach the engine"
+    }
+
+    /**
+     * The rows `Discover` should show: the engine's catalog when it answered, the shipped copy until then, filtered the
+     * same way either time so the switch is invisible.
+     */
+    fun browse(query: String, kind: String): List<CatalogEntry> {
+        val source = _catalog.value.ifEmpty { shipped }
+        val text = query.trim().lowercase()
+        return source.filter { entry ->
+            (kind == "all" || entry.kind == kind) &&
+                (text.isEmpty() || listOf(entry.name, entry.description, entry.source, entry.category).any { it.lowercase().contains(text) })
+        }
     }
 
     /** Ask for an install. Returns the parked record; the state stays `pending` until the person decides. */

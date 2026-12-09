@@ -1,0 +1,308 @@
+[
+  {
+    "id": "phone",
+    "kind": "mcp",
+    "name": "Phone",
+    "description": "The phone itself: notifications, clipboard, camera, location, the Downloads folder and sharing. Built into WideCode, no install.",
+    "category": "phone",
+    "source": "builtin:phone",
+    "badges": [
+      "ARM64 Ready"
+    ],
+    "requirements": [],
+    "permissions": [
+      "notifications",
+      "camera",
+      "location",
+      "all_files"
+    ]
+  },
+  {
+    "id": "rea",
+    "kind": "mcp",
+    "name": "REA · Reverse Engineer Anything",
+    "description": "Decompiles APKs, inspects native libraries and drives a device from one agent, on the phone itself.",
+    "category": "reverse-engineering",
+    "source": "npm:rea-agents",
+    "badges": [
+      "ARM64 Ready",
+      "PRoot Node/Python"
+    ],
+    "homepage": "https://github.com/morluto/rea",
+    "requirements": [
+      "jadx",
+      "apktool",
+      "binwalk",
+      "radare2"
+    ],
+    "permissions": []
+  },
+  {
+    "id": "ghidra",
+    "kind": "mcp",
+    "name": "GhidraMCP",
+    "description": "Ghidra headless as a tool: decompile functions, rename symbols, walk the call graph.",
+    "category": "reverse-engineering",
+    "source": "github:LaurieWired/GhidraMCP",
+    "badges": [
+      "Heavy · Needs JDK/Ghidra",
+      "PRoot Node/Python"
+    ],
+    "homepage": "https://github.com/LaurieWired/GhidraMCP",
+    "requirements": [
+      "jdk",
+      "ghidra",
+      "python"
+    ],
+    "permissions": []
+  },
+  {
+    "id": "ghidra-mcp",
+    "kind": "mcp",
+    "name": "ghidra-mcp",
+    "description": "The other Ghidra bridge: a Python server over a Ghidra script, useful when one build lags a Ghidra release.",
+    "category": "reverse-engineering",
+    "source": "github:bethington/ghidra-mcp",
+    "badges": [
+      "Heavy · Needs JDK/Ghidra",
+      "PRoot Node/Python"
+    ],
+    "homepage": "https://github.com/bethington/ghidra-mcp",
+    "requirements": [
+      "jdk",
+      "ghidra",
+      "python"
+    ],
+    "permissions": []
+  },
+  {
+    "id": "r2mcp",
+    "kind": "mcp",
+    "name": "radare2 MCP",
+    "description": "radare2's analysis, disassembly and patch workflow as tools, on binaries you open in the workspace.",
+    "category": "reverse-engineering",
+    "source": "npm:r2mcp",
+    "badges": [
+      "ARM64 Ready",
+      "PRoot Node/Python"
+    ],
+    "requirements": [
+      "radare2",
+      "node"
+    ],
+    "permissions": []
+  },
+  {
+    "id": "context7",
+    "kind": "mcp",
+    "name": "Context7",
+    "description": "Up-to-date documentation for the libraries in the project, so the agent stops guessing at APIs.",
+    "category": "code",
+    "source": "npm:@upstash/context7-mcp",
+    "badges": [
+      "ARM64 Ready",
+      "PRoot Node/Python"
+    ],
+    "homepage": "https://github.com/upstash/context7",
+    "requirements": [
+      "node"
+    ],
+    "permissions": []
+  },
+  {
+    "id": "github",
+    "kind": "mcp",
+    "name": "GitHub",
+    "description": "Issues, pull requests, code search and reviews through the official GitHub server.",
+    "category": "code",
+    "source": "npm:@modelcontextprotocol/server-github",
+    "badges": [
+      "ARM64 Ready",
+      "PRoot Node/Python"
+    ],
+    "homepage": "https://github.com/modelcontextprotocol/servers",
+    "requirements": [
+      "node"
+    ],
+    "permissions": []
+  },
+  {
+    "id": "filesystem",
+    "kind": "mcp",
+    "name": "Filesystem",
+    "description": "Read and write files under the directories you allow. Inside WideCode that means the project folder.",
+    "category": "code",
+    "source": "npm:@modelcontextprotocol/server-filesystem",
+    "badges": [
+      "ARM64 Ready",
+      "PRoot Node/Python"
+    ],
+    "homepage": "https://github.com/modelcontextprotocol/servers",
+    "requirements": [
+      "node"
+    ],
+    "permissions": []
+  },
+  {
+    "id": "fetch",
+    "kind": "mcp",
+    "name": "Fetch",
+    "description": "Fetches a URL and turns it into Markdown the model can read, without a browser.",
+    "category": "web",
+    "source": "pypi:mcp-server-fetch",
+    "badges": [
+      "ARM64 Ready",
+      "PRoot Node/Python"
+    ],
+    "homepage": "https://github.com/modelcontextprotocol/servers",
+    "requirements": [
+      "python"
+    ],
+    "permissions": []
+  },
+  {
+    "id": "sqlite",
+    "kind": "mcp",
+    "name": "SQLite",
+    "description": "Query and write SQLite databases: read an app's storage, build a report, edit a corpus.",
+    "category": "data",
+    "source": "pypi:mcp-server-sqlite",
+    "badges": [
+      "ARM64 Ready",
+      "PRoot Node/Python"
+    ],
+    "homepage": "https://github.com/modelcontextprotocol/servers",
+    "requirements": [
+      "python",
+      "sqlite"
+    ],
+    "permissions": []
+  },
+  {
+    "id": "playwright",
+    "kind": "mcp",
+    "name": "Playwright",
+    "description": "Drives a Chromium the agent controls: click through a page, take a screenshot, check a flow.",
+    "category": "web",
+    "source": "npm:@playwright/mcp",
+    "badges": [
+      "Heavy · Needs JDK/Ghidra",
+      "PRoot Node/Python"
+    ],
+    "homepage": "https://github.com/microsoft/playwright-mcp",
+    "requirements": [
+      "node"
+    ],
+    "permissions": []
+  },
+  {
+    "id": "sequential-thinking",
+    "kind": "mcp",
+    "name": "Sequential Thinking",
+    "description": "Structured, revisable thought steps for long problems, kept out of the answer itself.",
+    "category": "productivity",
+    "source": "npm:@modelcontextprotocol/server-sequential-thinking",
+    "badges": [
+      "ARM64 Ready",
+      "PRoot Node/Python"
+    ],
+    "homepage": "https://github.com/modelcontextprotocol/servers",
+    "requirements": [
+      "node"
+    ],
+    "permissions": []
+  },
+  {
+    "id": "leanrea",
+    "kind": "skill",
+    "name": "Lean REA",
+    "description": "An 8 KB MIT skill that replaces a heavy reverse-engineering agent with fastest-path CLI workflows: jadx, apktool, binwalk, sqlite3, radare2, Ghidra.",
+    "category": "reverse-engineering",
+    "source": "github:aicodeking/leanrea",
+    "badges": [
+      "ARM64 Ready"
+    ],
+    "homepage": "https://github.com/aicodeking/leanrea"
+  },
+  {
+    "id": "vercel-agent-skills",
+    "kind": "skill",
+    "name": "Agent Skills",
+    "description": "Web, React, UI and performance skills from Vercel: how to build a page that stays fast.",
+    "category": "web",
+    "source": "github:vercel-labs/agent-skills",
+    "badges": [
+      "ARM64 Ready"
+    ],
+    "homepage": "https://github.com/vercel-labs/agent-skills"
+  },
+  {
+    "id": "anthropic-skills",
+    "kind": "skill",
+    "name": "Anthropic Skills",
+    "description": "Frontend design, documents and multi-step workflows from Anthropic's public skill set.",
+    "category": "design",
+    "source": "github:anthropics/skills",
+    "badges": [
+      "ARM64 Ready"
+    ],
+    "homepage": "https://github.com/anthropics/skills"
+  },
+  {
+    "id": "awesome-claude-skills",
+    "kind": "skill",
+    "name": "Awesome Skills",
+    "description": "The community collection: small skills for everything from changelogs to slide decks.",
+    "category": "documents",
+    "source": "github:ComposioHQ/awesome-claude-skills",
+    "badges": [
+      "ARM64 Ready"
+    ],
+    "homepage": "https://github.com/ComposioHQ/awesome-claude-skills"
+  },
+  {
+    "id": "coderabbit-skills",
+    "kind": "skill",
+    "name": "Code Review Skills",
+    "description": "Review, autofix and security skills, laid out for OpenCode's skills index.",
+    "category": "code-review",
+    "source": "github:coderabbitai/skills",
+    "badges": [
+      "ARM64 Ready"
+    ],
+    "homepage": "https://github.com/coderabbitai/skills"
+  },
+  {
+    "id": "widecode-phone",
+    "kind": "skill",
+    "name": "Use the phone",
+    "description": "How to reach the phone through WideCode's Phone MCP: notifications, clipboard, camera, location, Downloads, share.",
+    "category": "phone",
+    "source": "builtin:phone",
+    "badges": [
+      "ARM64 Ready"
+    ]
+  },
+  {
+    "id": "widecode-workspace",
+    "kind": "skill",
+    "name": "Stay in the project",
+    "description": "The workspace rules: where files live, when reading outside is allowed, how to copy something in safely.",
+    "category": "phone",
+    "source": "builtin:workspace",
+    "badges": [
+      "ARM64 Ready"
+    ]
+  },
+  {
+    "id": "widecode-arm64-tools",
+    "kind": "skill",
+    "name": "ARM64 tooling",
+    "description": "What is installed inside Ubuntu on the phone and how to use it: uv/uvx, npx, jadx, apktool, radare2, Ghidra headless.",
+    "category": "reverse-engineering",
+    "source": "builtin:arm64-tools",
+    "badges": [
+      "ARM64 Ready"
+    ]
+  }
+]

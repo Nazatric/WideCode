@@ -147,6 +147,67 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # ---------- the signed release APK ----------
+      # The keystore exists only for the length of this run: it is written from a secret into the runner's temp
+      # directory, used, and never committed. The four values travel as Gradle properties through the environment, so
+      # they do not appear in the command line either.
+      - name: write the signing keystore
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "No ANDROID_KEYSTORE_BASE64 in this run (a fork's pull request) — the release build will use the debug key."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          path="$RUNNER_TEMP/widecode-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$path"
+          test -s "$path"
+          chmod 600 "$path"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "keystore written ($(stat -c %s "$path") bytes)"
+      - name: build the signed release APK
+        env:
+          ORG_GRADLE_PROJECT_widecodeStoreFile: ${{ runner.temp }}/widecode-release.jks
+          ORG_GRADLE_PROJECT_widecodeStorePassword: ${{ secrets.KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_widecodeKeyAlias: ${{ secrets.KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_widecodeKeyPassword: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -o pipefail
+          log="$GITHUB_WORKSPACE/android-release.log"
+          if gradle --no-daemon --console=plain :app:assembleRelease --stacktrace 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          python3 "$GITHUB_WORKSPACE/.github/scripts/annotate.py" "$log" kotlin
+          exit 1
+      - name: verify the signature
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          apk=$(find app/build/outputs/apk/release -name '*.apk' -print -quit)
+          test -n "$apk"
+          build_tools=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -1)
+          "$build_tools/apksigner" verify --verbose --print-certs "$apk" | tee "$GITHUB_WORKSPACE/apksigner.txt"
+          if [ "$SIGNED" = "true" ]; then
+            # A real key was supplied, so the certificate must not be the debug one.
+            if grep -q "CN=Android Debug" "$GITHUB_WORKSPACE/apksigner.txt"; then
+              echo "::error::The release APK is signed with the debug key although a keystore was provided."
+              exit 1
+            fi
+            grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" "$GITHUB_WORKSPACE/apksigner.txt"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: widecode-release-apk
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/apksigner.txt
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: release / APK + engine
     if: startsWith(github.ref, 'refs/tags/v')
@@ -161,7 +222,7 @@ jobs:
           path: dist
       - uses: actions/download-artifact@v4
         with:
-          name: widecode-debug-apk
+          name: widecode-release-apk
           path: dist
       - name: assemble release assets
         run: |

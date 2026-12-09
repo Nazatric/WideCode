@@ -274,11 +274,19 @@ fun OcSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 @Composable
-fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing: String? = null) {
     val c = Oc.c
     val m = modifier.padding(start = 20.dp, top = 22.dp, bottom = 10.dp)
-    if (Oc.almost) Txt(text, modifier.padding(start = 24.dp, top = 28.dp, bottom = 10.dp), size = 15.sp, color = c.textDim, weight = FontWeight.Medium)
-    else Txt(text, m, size = 15.sp, color = c.textDim)
+    val inner = modifier.padding(start = 24.dp, top = 28.dp, bottom = 10.dp)
+    val body: @Composable () -> Unit = {
+        if (Oc.almost) Txt(text, inner, size = 15.sp, color = c.textDim, weight = FontWeight.Medium)
+        else Txt(text, m, size = 15.sp, color = c.textDim)
+    }
+    // A quiet note at the end of a heading, e.g. which copy of a catalog the rows came from.
+    if (trailing == null) body() else Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Box(Modifier.weight(1f)) { body() }
+        Txt(trailing, Modifier.padding(end = 22.dp, top = 22.dp), size = 13.sp, color = c.textDim)
+    }
 }
 
 /** A group of rows in one "tile": a 2 dp gap between rows, rounded edges. */

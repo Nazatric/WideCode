@@ -24,6 +24,36 @@ android {
     // targetSdk 28: see above; not an error for an APK outside Play
     lint { disable += "ExpiredTargetSdkVersion" }
 
+    /**
+     * Release signing.
+     *
+     * The keystore is never in the repository and never in the APK: CI writes it to a temporary file from the
+     * `ANDROID_KEYSTORE_BASE64` secret, and the four values arrive as Gradle properties (`-Pwidecode.storeFile=…` and
+     * friends), which keeps them out of build logs. A fork's pull request has no secrets, so the release build falls
+     * back to the debug key rather than failing: an installable APK is better than a red build nobody can download,
+     * and the workflow only publishes a *signed* release when the secrets exist.
+     */
+    val keystorePath: String? = (findProperty("widecode.storeFile") as String?)?.takeIf { it.isNotBlank() }
+    val keystorePassword = (findProperty("widecode.storePassword") as String?)?.takeIf { it.isNotBlank() }
+    val keyAlias = (findProperty("widecode.keyAlias") as String?)?.takeIf { it.isNotBlank() } ?: "release"
+    val keyPassword = (findProperty("widecode.keyPassword") as String?)?.takeIf { it.isNotBlank() }
+    val signingReady = keystorePath != null && File(keystorePath).isFile && keystorePassword != null && keyPassword != null
+
+    signingConfigs {
+        if (signingReady) {
+            create("release") {
+                storeFile = File(keystorePath!!)
+                storePassword = keystorePassword
+                this.keyAlias = keyAlias
+                this.keyPassword = keyPassword
+                // Both schemes: v2/v3 for current Android, v1 so the APK still installs on old phones.
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -32,8 +62,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // No own key yet: sign with the debug key so the APK installs on the phone.
-            signingConfig = signingConfigs.getByName("debug")
+            // A real key when CI provides one; the debug key otherwise, so a fork's APK still installs.
+            signingConfig = if (signingReady) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
 

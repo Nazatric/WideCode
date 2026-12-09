@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.ocmobile.BuildConfig
 import app.ocmobile.Graph
+import app.ocmobile.data.Extensions
 import app.ocmobile.api.OcJson
 import app.ocmobile.api.str
 import app.ocmobile.runtime.RuntimeState
@@ -76,28 +77,84 @@ import java.io.File
 
 // ---------- Connectors (MCP) ----------
 
+/**
+ * The connectors screen: MCP servers with their live state and a switch each.
+ *
+ * It used to be able to spin forever. Three things made that possible and all three are fixed here: the request had a
+ * minute-long read timeout with nothing above it, a failure was swallowed into an empty map (which looks exactly like
+ * "nothing configured"), and nothing looked at whether the engine was up at all. Now every outcome is a state with a
+ * sentence, and the way out is a Retry that is always on screen.
+ */
 @Composable
 fun ConnectorsScreen(nav: Nav) {
     val c = Oc.c
     val scope = rememberCoroutineScope()
+    val runtime by Graph.runtime.state.collectAsState()
     var status by remember { mutableStateOf<JsonObject?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
     var add by remember { mutableStateOf(false) }
-    suspend fun load() { status = runCatching { Graph.api.mcpStatus() }.getOrDefault(JsonObject(emptyMap())) }
+    suspend fun load() {
+        if (loading) return
+        loading = true
+        error = null
+        try {
+            // A phone whose engine is still booting should say so in seconds, not hang for a minute.
+            status = kotlinx.coroutines.withTimeout(8_000) { Graph.api.mcpStatus() }
+        } catch (e: Exception) {
+            error = when {
+                e is kotlinx.coroutines.TimeoutCancellationException -> "The engine did not answer in time"
+                e is java.io.IOException -> "The engine is not reachable yet"
+                else -> e.message ?: "Could not read the connectors"
+            }
+        } finally {
+            loading = false
+        }
+    }
     LaunchedEffect(Unit) { load() }
     Box(Modifier.fillMaxSize().screenBackdrop("MoreScreens1")) {
         Column(Modifier.fillMaxSize()) {
             TopBar("Connectors", left = { IconBtn(Ic.Back, { nav.pop() }) })
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 120.dp)) {
                 val s = status
-                if (s == null) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { Spinner(28.dp) }
-                else if (s.isEmpty()) Txt("No MCP servers configured. Connectors give the agent extra tools — databases, browsers, docs.", Modifier.padding(24.dp), size = 16.sp, color = c.textDim, lineHeight = 23.sp)
+                when {
+                    s == null && loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { Spinner(28.dp) }
+                    s == null -> Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Say which of the two it is: a cold engine comes back by itself, a broken one does not.
+                        val starting = runtime is RuntimeState.Starting || runtime is RuntimeState.NotInstalled
+                        Txt(
+                            error ?: "Could not read the connectors",
+                            size = 16.sp, color = c.danger, lineHeight = 23.sp,
+                        )
+                        Txt(
+                            if (starting) "The local engine is still starting. This page fills in as soon as it answers."
+                            else "Start the local server, or check that the engine is running.",
+                            size = 15.sp, color = c.textDim, lineHeight = 21.sp,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SmallButton("Try again", { scope.launch { load() } }, filled = true)
+                            if (runtime is RuntimeState.Stopped || runtime is RuntimeState.Crashed) {
+                                SmallButton("Start the engine", { Graph.runtime.startServer() })
+                            }
+                        }
+                    }
+                    s.isEmpty() -> Txt("No MCP servers configured. Connectors give the agent extra tools — databases, browsers, docs.", Modifier.padding(24.dp), size = 16.sp, color = c.textDim, lineHeight = 23.sp)
                 else SettingsGroup {
                     s.forEach { (name, v) ->
                         val st = (v as? JsonObject)?.str("status") ?: "unknown"
                         val on = st == "connected"
                         SettingsRow(name, subtitle = (v as? JsonObject)?.str("error") ?: st.replace('_', ' '), icon = Ic.Puzzle, trailing = {
                             OcSwitch(on) { want ->
-                                scope.launch { runCatching { if (want) Graph.api.mcpConnect(name) else Graph.api.mcpDisconnect(name) }; load() }
+                                // Through the extension API when the engine knows this server: that is what writes the
+                                // switch into opencode.jsonc, so "off" survives a restart instead of coming back on.
+                                scope.launch {
+                                    val known = Extensions.installed.value.firstOrNull { it.kind == "mcp" && it.name == name }
+                                    runCatching {
+                                        if (known != null) Extensions.toggle(known.id, want)
+                                        else if (want) Graph.api.mcpConnect(name) else Graph.api.mcpDisconnect(name)
+                                    }.onFailure { Graph.chats.toasts.tryEmit(it.message ?: "Could not switch $name") }
+                                    load()
+                                }
                             }
                         })
                     }

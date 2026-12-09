@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { ExtensionService, type ExtensionService as ES } from "@opencode/core/extensions/service"
 import { Effect } from "effect"
 
@@ -29,6 +32,19 @@ const run = <A, E>(effect: Effect.Effect<A, E, ExtensionService.Service>, handle
       const service = yield* ExtensionService.Service
       return yield* effect
     }).pipe(Effect.provide(ExtensionService.layer({ handler }))),
+  )
+
+/** The same, with the list kept in a file, so a second run can be shown to remember the first. */
+const runWithRecords = <A, E>(
+  effect: Effect.Effect<A, E, ExtensionService.Service>,
+  handler: ExtensionService.HandlerShape,
+  records: string,
+) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const service = yield* ExtensionService.Service
+      return yield* effect
+    }).pipe(Effect.provide(ExtensionService.layer({ handler, records }))),
   )
 
 describe("ExtensionService", () => {
@@ -162,6 +178,77 @@ describe("ExtensionService", () => {
     expect(rows[0]).toMatchObject({ id: "mcp:phone", state: "installed", catalog: "Phone" })
   })
 
+  test("the record carries the provisioning steps, and the running one, so the card can count", async () => {
+    const { handler } = harness()
+    const first = await run(
+      Effect.gen(function* () {
+        const service = yield* ExtensionService.Service
+        return yield* service.request({ source: "github:LaurieWired/GhidraMCP", kind: "mcp" })
+      }),
+      handler,
+    )
+    // The plan is where the steps come from: a first install of a Java runtime is several commands on a slow phone.
+    expect(first.steps.length).toBeGreaterThan(0)
+    expect(first.step).toBe(0)
+    expect(first.steps.every((label) => label.length > 0)).toBe(true)
+    const installing = await run(
+      Effect.gen(function* () {
+        const service = yield* ExtensionService.Service
+        const record = yield* service.request({ source: "github:LaurieWired/GhidraMCP", kind: "mcp" })
+        return yield* service.approve(record.id)
+      }),
+      handler,
+    )
+    // Every step the installer reports belongs to the plan, so the count never runs past the plan's length.
+    expect(installing.step).toBeLessThanOrEqual(first.steps.length)
+  })
+
+  // A skill's files were always on disk; the record of them was not, so every engine restart showed an empty list and
+  // the phone read that as "nothing is installed". This is that bug, checked through a real second process.
+  test("an installed skill is still installed after a restart", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "widecode-extensions-"))
+    const records = join(dir, "widecode-extensions.json")
+    const first = await runWithRecords(
+      Effect.gen(function* () {
+        const service = yield* ExtensionService.Service
+        const record = yield* service.request({ source: "anthropics/skills@leanrea", kind: "skill" })
+        return yield* service.approve(record.id)
+      }),
+      harness().handler,
+      records,
+    )
+    expect(first.state).toBe("installed")
+    expect(readFileSync(records, "utf8")).toContain(first.id)
+
+    // A fresh service instance — what a restarted engine is — must already know about it.
+    const seen = await runWithRecords(
+      Effect.gen(function* () {
+        const service = yield* ExtensionService.Service
+        return yield* service.list()
+      }),
+      harness().handler,
+      records,
+    )
+    expect(seen.map((item) => item.id)).toContain(first.id)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test("a corrupt list is an empty list, never a failed start", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "widecode-extensions-"))
+    const records = join(dir, "widecode-extensions.json")
+    writeFileSync(records, "{ this is not the array it expects")
+    const seen = await runWithRecords(
+      Effect.gen(function* () {
+        const service = yield* ExtensionService.Service
+        return yield* service.list()
+      }),
+      harness().handler,
+      records,
+    )
+    expect(seen).toEqual([])
+    rmSync(dir, { recursive: true, force: true })
+  })
+
   test("the approval event carries the permissions and the weight the card shows", () => {
     const event = ExtensionService.approvalEvent("mcp:ghidra", {
       id: "mcp:ghidra",
@@ -176,7 +263,6 @@ describe("ExtensionService", () => {
       steps: ["apt-get install openjdk-21-jdk", "download GhidraMCP"],
       step: 0,
       directory: "",
-      updatedAt: 0,
       message: "Installing",
       updatedAt: 0,
     }, "the agent asked to install GhidraMCP")

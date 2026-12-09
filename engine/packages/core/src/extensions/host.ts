@@ -217,7 +217,9 @@ export const node = makeGlobalNode({
     ExtensionService.Service,
     Effect.gen(function* () {
       const handler = yield* makeHandler()
-      return yield* ExtensionService.make({ handler })
+      // The list survives a restart the way MCP entries do: the skill's files were always on disk, but the record of
+      // them was not, so the phone showed an empty Discover after every engine restart.
+      return yield* ExtensionService.make({ handler, records: ExtensionPersist.RECORDS_FILE })
     }),
   ),
   deps: [],

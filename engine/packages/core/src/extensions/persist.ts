@@ -18,6 +18,36 @@ import { Mcp } from "@opencode/schema/mcp"
 export const CONFIG_FILES = ["/root/.config/opencode/opencode.jsonc", "/root/.config/opencode/opencode.json"] as const
 
 /**
+ * Where the extension list itself is kept.
+ *
+ * An MCP entry survives a restart because it is a line in `opencode.jsonc`. A skill survives because its files are on
+ * disk — but the *record* of it did not, so after the engine restarted the phone showed nothing installed while the
+ * skill's folder was still there, which reads as "it was never installed" rather than "the list forgot". This file is
+ * that list: small, ours, and rewritten on every change.
+ */
+export const RECORDS_FILE = "/root/.config/opencode/widecode-extensions.json"
+
+/**
+ * The records a previous run wrote, or null when the file is missing or is not the array this expects.
+ *
+ * Total on purpose: a corrupt list must mean "start empty", never a failed start. Records are advisory — the files an
+ * install wrote are the truth — so throwing them away costs a refresh, not the app.
+ */
+export function parseRecords(text: string): ReadonlyArray<Record<string, unknown>> | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (!Array.isArray(parsed)) return null
+  return parsed.filter(
+    (item): item is Record<string, unknown> =>
+      typeof item === "object" && item !== null && typeof (item as Record<string, unknown>).id === "string",
+  )
+}
+
+/**
  * Removes `//` and `/* *\/` comments without touching the inside of a string.
  *
  * A regex cannot do this: `"http://127.0.0.1:41337/mcp"` is a URL, not a comment. The scan tracks strings and escapes,

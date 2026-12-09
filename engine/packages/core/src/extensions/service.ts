@@ -1,7 +1,10 @@
 export * as ExtensionService from "./service.js"
 
 import { Clock, Context, Effect, Layer, Ref, Schema } from "effect"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { dirname } from "node:path"
 import { ExtensionCatalog } from "./catalog.js"
+import { ExtensionPersist } from "./persist.js"
 import { planMcp, planPlugin, planSkill, type AndroidPermission, type InstallPlan, type SkillScope } from "./plan.js"
 import * as Runtime from "./runtime.js"
 import { isFailure, parse, suggestedName, type Source } from "./source.js"
@@ -98,6 +101,14 @@ export interface Interface {
 export interface Options {
   /** The R is the handler's own: the on-device one needs the MCP service, a test's needs nothing. */
   readonly handler?: HandlerShape<any>
+  /**
+   * Where to keep the list between runs.
+   *
+   * Without it the records live and die with the process: that is what made an installed skill disappear from the phone
+   * after the engine restarted, even though the skill's folder was still on disk. Absent in tests and in any host that
+   * has nowhere to write, which keeps the in-memory behaviour honest rather than pretending.
+   */
+  readonly records?: string
 }
 
 /** A URL or a package is an MCP; a repository with a skill name is that skill. */
@@ -123,16 +134,45 @@ export function preview(input: Request): InstallPlan & { readonly source: Source
   }
 }
 
+/** The file's text, or null when it is missing or unreadable: both mean "nothing was installed yet". */
+function readText(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8")
+  } catch {
+    return null
+  }
+}
+
 export const make = Effect.fn("Extensions.make")(function* (options: Options = {}) {
   const handler = options.handler
-  const records = yield* Ref.make<ReadonlyMap<string, Extension>>(new Map())
+  const file = options.records
+  // What a previous run wrote, so a restart does not look like "nothing was ever installed".
+  const text = file === undefined ? null : readText(file)
+  const seed = text === null ? [] : (ExtensionPersist.parseRecords(text) ?? [])
+  const records = yield* Ref.make<ReadonlyMap<string, Extension>>(
+    new Map((seed as unknown as ReadonlyArray<Extension>).map((record) => [record.id, record])),
+  )
+
+  /** Rewrites the list beside the config. Failure is not fatal: the session still has the records in memory. */
+  const save = Effect.gen(function* () {
+    if (file === undefined) return
+    const list = Array.from((yield* Ref.get(records)).values())
+    yield* Effect.sync(() => {
+      try {
+        mkdirSync(dirname(file), { recursive: true })
+        writeFileSync(file, JSON.stringify(list, null, 2))
+      } catch {
+        // A phone that cannot write its config directory keeps the list for this session only.
+      }
+    })
+  })
 
   const put = (record: Extension) =>
     Ref.update(records, (current) => {
       const next = new Map(current)
       next.set(record.id, record)
       return next
-    })
+    }).pipe(Effect.andThen(save))
 
   const list = () => Ref.get(records).pipe(Effect.map((map) => Array.from(map.values())))
 
@@ -218,7 +258,7 @@ export const make = Effect.fn("Extensions.make")(function* (options: Options = {
       const next = new Map(current)
       next.delete(id)
       return next
-    })
+    }).pipe(Effect.andThen(save))
   })
 
   /**

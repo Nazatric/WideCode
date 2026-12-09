@@ -78,6 +78,8 @@ class RuntimeController(
                 logLine("rootfs: ${r.files} files, skipped ${r.skipped}")
                 configureRootfs()
                 tgz.delete()
+            } else {
+                noteRootfsBase()
             }
 
             Vault.restore()
@@ -159,6 +161,33 @@ class RuntimeController(
         paths.host("/root/.config/opencode").mkdirs()
         paths.host("/tmp").mkdirs()
         File(paths.rootfs, ".oc-configured").writeText("1")
+        paths.rootfsStamp.writeText(ROOTFS_SHA)
+    }
+
+    /**
+     * An image that predates [RuntimePaths.rootfsStamp] cannot be compared with anything, so it is adopted as current
+     * rather than reported as out of date — the app has no way to know, and a wrong "Ubuntu is out of date" would cost
+     * someone every project in `/root` to satisfy. Only a mismatch after that is a real one.
+     */
+    private fun noteRootfsBase() {
+        val state = RootfsSpec.state(paths.rootfsReady, paths.rootfsStampText, ROOTFS_SHA)
+        if (RootfsSpec.adopt(state)) {
+            runCatching { paths.rootfsStamp.writeText(ROOTFS_SHA) }
+            logLine("rootfs: base recorded as ${ROOTFS_SHA.take(12)}")
+        }
+        if (state == RootfsSpec.State.Stale) logLine("rootfs: image is from an older base, refresh it in Settings")
+    }
+
+    /** Whether the Ubuntu image here came from an older base than the one this build ships. */
+    fun rootfsNeedsRefresh(): Boolean =
+        RootfsSpec.state(paths.rootfsReady, paths.rootfsStampText, ROOTFS_SHA) == RootfsSpec.State.Stale
+
+    /** The person asked for the newer base: their Ubuntu is deleted and unpacked again, and so is everything in it. */
+    suspend fun refreshRootfs() {
+        if (installing) return
+        logLine("rootfs: refreshing to base ${ROOTFS_SHA.take(12)}")
+        resetRuntime()
+        install()
     }
 
     private fun step(name: String, p: Float?, detail: String = "") {

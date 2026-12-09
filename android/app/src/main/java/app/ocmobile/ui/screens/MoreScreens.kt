@@ -242,6 +242,8 @@ fun ServerScreen(nav: Nav) {
     var showLog by remember { mutableStateOf(false) }
     var tools by remember { mutableStateOf<List<String>?>(null) }
     var reset by remember { mutableStateOf(false) }
+    val refreshable = remember { runCatching { Graph.runtime.rootfsNeedsRefresh() }.getOrDefault(false) }
+    var refresh by remember { mutableStateOf(false) }
     var space by remember { mutableStateOf<app.ocmobile.runtime.StorageUse?>(null) }
     var cleaning by remember { mutableStateOf(false) }
     var spaceInfo by remember { mutableStateOf(false) }
@@ -302,6 +304,9 @@ fun ServerScreen(nav: Nav) {
                 SettingsRow("Don't kill the server in background", subtitle = "Exempt the app from battery optimization", icon = Ic.Zap, onClick = {
                     ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 })
+                // Only when the image here really came from an older base: this deletes Ubuntu to replace it, so it
+                // is never shown on a guess and never happens on its own.
+                if (refreshable) SettingsRow("Refresh Ubuntu", subtitle = "This image was built from an older base. Refreshing deletes Ubuntu and everything inside it.", icon = Ic.Download, onClick = { refresh = true })
                 SettingsRow("Reset environment", subtitle = "Deletes Ubuntu and everything inside it", icon = Ic.Trash, titleColor = c.danger, onClick = { reset = true })
             }
             Txt(
@@ -344,6 +349,9 @@ fun ServerScreen(nav: Nav) {
     if (reset) OcDialog("Reset environment?", { reset = false }, "Reset", {
         reset = false; Graph.runtime.resetRuntime()
     }, danger = true) { Txt("Ubuntu, OpenCode and all projects under /root will be deleted. Sessions history is lost too.", size = 16.sp, color = Oc.c.textDim) }
+    if (refresh) OcDialog("Refresh Ubuntu?", { refresh = false }, "Refresh", {
+        refresh = false; scope.launch { Graph.runtime.refreshRootfs() }
+    }, danger = true) { Txt("The newer Ubuntu base is unpacked from scratch, so anything installed inside it goes with the old image: projects under /root, dev tools, skills. Back up first if there is work in there.", size = 16.sp, color = Oc.c.textDim) }
 }
 
 @Composable

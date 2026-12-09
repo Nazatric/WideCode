@@ -26,5 +26,11 @@ class RuntimePaths(ctx: Context) {
     val globalAgentsMd = File(rootfs, "root/.config/opencode/AGENTS.md")
     val rootfsReady get() = File(rootfs, "etc/os-release").exists() && File(rootfs, ".oc-configured").exists()
 
+    /** The Ubuntu base the image was made from, written when it is unpacked. Absent on images that predate it. */
+    val rootfsStamp = File(rootfs, RootfsSpec.STAMP)
+
+    /** What the image says about its base, or null when it says nothing (or the file cannot be read). */
+    val rootfsStampText get() = runCatching { rootfsStamp.readText() }.getOrNull()
+
     fun host(guestPath: String) = File(rootfs, guestPath.trimStart('/'))
 }

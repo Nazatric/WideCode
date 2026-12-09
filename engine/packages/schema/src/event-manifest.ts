@@ -8,6 +8,7 @@ import { Config } from "./config.js"
 import { Credential } from "./credential.js"
 import { Durable } from "./durable-event-manifest.js"
 import { Event } from "./event.js"
+import { ExtensionEvent } from "./extension-event.js"
 import { FileSystem } from "./filesystem.js"
 import { FileSystemV1 } from "./filesystem-v1.js"
 import { Form } from "./form.js"
@@ -98,6 +99,7 @@ export const Definitions = Event.inventory(
   ...LspEvent.Definitions,
   ...TuiEvent.Definitions,
   ...McpEvent.Definitions,
+  ...ExtensionEvent.Definitions,
   ...LegacyEventV1.Definitions,
   ...FileSystemV1.Event.Definitions,
   ...SessionStatusEvent.Definitions,

@@ -1,0 +1,265 @@
+export * as ExtensionService from "./service.js"
+
+import { Mcp } from "@opencode/schema/mcp"
+import { Clock, Context, Effect, Layer, Ref, Schema } from "effect"
+import { ExtensionCatalog } from "./catalog.js"
+import { planMcp, planPlugin, planSkill, type AndroidPermission, type InstallPlan, type SkillScope } from "./plan.js"
+import * as Runtime from "./runtime.js"
+import { isFailure, parse, suggestedName, type Source } from "./source.js"
+
+/**
+ * Installing extensions, with a person in the loop.
+ *
+ * An agent can ask for an MCP, a skill or a plugin mid-conversation, and a person can tap Install in the browser. Both
+ * end up here, and both wait for an approval before anything runs: an install is code execution on the phone, which is
+ * exactly the thing a prompt injection wants. The service owns that state machine; the work itself (running apt inside
+ * Ubuntu, writing `opencode.json`, copying `SKILL.md`) is injected, so every transition is testable off-device.
+ */
+export type Kind = InstallPlan["kind"]
+
+export const State = Schema.Literals(["pending", "installing", "installed", "failed", "denied"])
+export type State = typeof State.Type
+
+export interface Extension {
+  readonly id: string
+  readonly kind: Kind
+  readonly name: string
+  /** The source as it was typed, so a retry installs what the person meant. */
+  readonly source: string
+  /** The catalog name when the source is one WideCode ships, otherwise the install name. */
+  readonly catalog: string
+  readonly state: State
+  readonly permissions: ReadonlyArray<AndroidPermission>
+  readonly downloadMb: number
+  readonly heavy: boolean
+  readonly message: string
+  readonly updatedAt: number
+}
+
+export class InvalidSource extends Schema.TaggedError<InvalidSource>()("Extensions.InvalidSource", {
+  message: Schema.String,
+}) {}
+
+export class NotFound extends Schema.TaggedError<NotFound>()("Extensions.NotFound", {
+  id: Schema.String,
+}) {}
+
+export class Unavailable extends Schema.TaggedError<Unavailable>()("Extensions.Unavailable", {
+  message: Schema.String,
+}) {}
+
+/** What the caller wants installed. `kind` is inferred when it is missing. */
+export interface Request {
+  readonly source: string
+  readonly kind?: Kind
+  readonly name?: string
+  readonly scope?: SkillScope
+  readonly environment?: Readonly<Record<string, string>>
+  readonly permissions?: ReadonlyArray<AndroidPermission>
+  readonly reason?: string
+}
+
+/** The work an approved install does. A fake in tests; `Mcp.Service` plus PRoot on the phone. */
+export interface HandlerShape {
+  readonly install: (
+    plan: InstallPlan,
+    progress: (label: string, output?: string) => Effect.Effect<void>,
+  ) => Effect.Effect<void, Error>
+  readonly remove: (kind: Kind, name: string) => Effect.Effect<void, Error>
+}
+
+export class Handler extends Context.Service<Handler, HandlerShape>()("@opencode/Extensions/Handler") {}
+
+export interface Interface {
+  readonly list: () => Effect.Effect<ReadonlyArray<Extension>>
+  readonly pending: () => Effect.Effect<ReadonlyArray<Extension>>
+  /** Plans the request and parks it as `pending`; nothing runs until `approve`. */
+  readonly request: (input: Request) => Effect.Effect<Extension, InvalidSource>
+  /** Runs an approved install. A failed dependency leaves the record `failed` with the reason. */
+  readonly approve: (id: string) => Effect.Effect<Extension, NotFound | Unavailable | Error>
+  readonly deny: (id: string) => Effect.Effect<Extension, NotFound>
+  readonly remove: (id: string) => Effect.Effect<void, NotFound | Unavailable | Error>
+  /** Registers an MCP that is already in `opencode.json`, so the list shows catalog entries it did not install. */
+  readonly adopt: (name: string, config: Mcp.ServerConfig, source: string) => Effect.Effect<void>
+  /** The plan an install would run, for the confirm sheet. */
+  readonly preview: (input: Request) => Effect.Effect<InstallPlan & { readonly source: Source }, InvalidSource>
+}
+
+export interface Options {
+  readonly handler?: HandlerShape
+}
+
+/** A URL or a package is an MCP; a repository with a skill name is that skill. */
+export function infer(source: Source): Kind {
+  if (source.kind === "github") return source.skill !== undefined ? "skill" : "mcp"
+  if (source.kind === "builtin") return "mcp"
+  return "mcp"
+}
+
+export function preview(input: Request): InstallPlan & { readonly source: Source } {
+  const parsed = parse(input.source)
+  if (isFailure(parsed)) throw new InvalidSource({ message: parsed.reason })
+  const source: Source = parsed
+  const kind = input.kind ?? infer(source)
+  const name = input.name ?? suggestedName(source)
+  switch (kind) {
+    case "mcp":
+      return { ...planMcp(source, { name, environment: input.environment, permissions: input.permissions }), source }
+    case "skill":
+      return { ...planSkill(source, { name, scope: input.scope }), source }
+    case "plugin":
+      return { ...planPlugin(source, { name }), source }
+  }
+}
+
+export const make = Effect.fn("Extensions.make")(function* (options: Options = {}) {
+  const handler = options.handler
+  const records = yield* Ref.make<ReadonlyMap<string, Extension>>(new Map())
+
+  const put = (record: Extension) =>
+    Ref.update(records, (current) => {
+      const next = new Map(current)
+      next.set(record.id, record)
+      return next
+    })
+
+  const list = () => Ref.get(records).pipe(Effect.map((map) => Array.from(map.values())))
+
+  const request = Effect.fn("Extensions.request")(function* (input: Request) {
+    const built = yield* Effect.try({
+      try: () => preview(input),
+      catch: (error) => (error instanceof InvalidSource ? error : new InvalidSource({ message: String(error) })),
+    })
+    const now = yield* Clock.currentTimeMillis
+    const record: Extension = {
+      id: `${built.kind}:${built.name}`,
+      kind: built.kind,
+      name: built.name,
+      source: input.source.trim(),
+      catalog: ExtensionCatalog.match(input.source)?.name ?? built.name,
+      state: "pending",
+      permissions: built.permissions,
+      downloadMb: Runtime.estimateMb(built.steps),
+      heavy: Runtime.isHeavy(built.steps),
+      message: input.reason ?? built.notes[0] ?? "Waiting for your OK",
+      updatedAt: now,
+    }
+    yield* put(record)
+    return record
+  })
+
+  const settle = (id: string, state: State, message: string) =>
+    Effect.gen(function* () {
+      const map = yield* Ref.get(records)
+      const found = map.get(id)
+      if (!found) return yield* new NotFound({ id })
+      const now = yield* Clock.currentTimeMillis
+      const next: Extension = { ...found, state, message, updatedAt: now }
+      yield* put(next)
+      return next
+    })
+
+  const require = (id: string) =>
+    Ref.get(records).pipe(
+      Effect.flatMap((map) => {
+        const found = map.get(id)
+        return found ? Effect.succeed(found) : Effect.fail(new NotFound({ id }))
+      }),
+    )
+
+  const approve = Effect.fn("Extensions.approve")(function* (id: string) {
+    const found = yield* require(id)
+    if (handler === undefined) return yield* new Unavailable({ message: "no installer is available in this process" })
+    const built = yield* Effect.try({
+      try: () => preview({ source: found.source, kind: found.kind, name: found.name }),
+      catch: (error) => (error instanceof InvalidSource ? error : new InvalidSource({ message: String(error) })),
+    })
+    yield* settle(id, "installing", "Installing")
+    const progress = (label: string, output?: string) =>
+      settle(id, "installing", output ? `${label}: ${output}` : label).pipe(Effect.ignore)
+    const result = yield* handler.install(built, progress).pipe(
+      Effect.as(true),
+      Effect.catch((error) => settle(id, "failed", error.message).pipe(Effect.as(false))),
+    )
+    if (!result) {
+      const map = yield* Ref.get(records)
+      return map.get(id)!
+    }
+    return yield* settle(id, "installed", built.kind === "mcp" ? "Connected" : "Installed")
+  })
+
+  const deny = (id: string) => settle(id, "denied", "Not installed")
+
+  const remove = Effect.fn("Extensions.remove")(function* (id: string) {
+    const found = yield* require(id)
+    if (handler === undefined) return yield* new Unavailable({ message: "no installer is available in this process" })
+    yield* handler.remove(found.kind, found.name)
+    yield* Ref.update(records, (current) => {
+      const next = new Map(current)
+      next.delete(id)
+      return next
+    })
+  })
+
+  const adopt = Effect.fn("Extensions.adopt")(function* (name: string, config: Mcp.ServerConfig, source: string) {
+    const now = yield* Clock.currentTimeMillis
+    yield* put({
+      id: `mcp:${name}`,
+      kind: "mcp",
+      name,
+      source,
+      catalog: ExtensionCatalog.match(source)?.name ?? name,
+      state: "installed",
+      permissions: [],
+      downloadMb: 0,
+      heavy: false,
+      message: config.type === "remote" ? "Remote" : "Connected",
+      updatedAt: now,
+    })
+  })
+
+  return {
+    list,
+    pending: () => list().pipe(Effect.map((items) => items.filter((item) => item.state === "pending"))),
+    request,
+    approve,
+    deny,
+    remove,
+    adopt,
+    preview: (input: Request) =>
+      Effect.try({
+        try: () => preview(input),
+        catch: (error) => (error instanceof InvalidSource ? error : new InvalidSource({ message: String(error) })),
+      }),
+  }
+})
+
+export class Service extends Context.Service<Service, Interface>()("@opencode/Extensions/Service") {}
+
+export const layer = (options: Options = {}) => Layer.effect(Service, make(options))
+
+/** The payload consumed by `ExtensionEvent.ApprovalRequested`, as the server publishes it. */
+export interface ApprovalEvent {
+  readonly id: string
+  readonly kind: Kind
+  readonly name: string
+  readonly source: string
+  readonly reason: string
+  readonly permissions: ReadonlyArray<string>
+  readonly downloadMb: number
+  readonly heavy: boolean
+}
+
+/** The event the phone turns into an Allow/Deny card and a high-priority notification. */
+export function approvalEvent(id: string, record: Extension, reason: string): ApprovalEvent {
+  return {
+    id,
+    kind: record.kind,
+    name: record.name,
+    source: record.source,
+    reason,
+    permissions: [...record.permissions],
+    downloadMb: record.downloadMb,
+    heavy: record.heavy,
+  }
+}

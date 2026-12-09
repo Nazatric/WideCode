@@ -80,6 +80,8 @@ class Prefs(ctx: Context) {
     var reflectPeriod by str("reflect_period", "month")   // week | month | year
     var reflectOffered by bool("reflect_offered", false)
     var discoverOffered by bool("discover_offered", false)
+    /** PhoneFiles.Mode key: workspace | read | full. Sent to the engine as WIDECODE_EXTERNAL_ACCESS. */
+    var externalAccess by str("external_access", "workspace")
     fun group() = listGroup.ifBlank { if (drawerByDay) "day" else "none" }
 
     // Appearance

@@ -235,16 +235,18 @@ fun DiscoverScreen(nav: Nav) {
                     size = 14.sp, color = c.textDim, lineHeight = 20.sp,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SmallButton(if (registry == null) "Search the registry" else "Search again") { searchRegistry(query) }
-                    if (registry != null && cursor != null) SmallButton("More") {
-                        if (!registryBusy) {
-                            registryBusy = true
-                            scope.launch {
-                                runCatching { Graph.api.extensionRegistry(query.trim().ifBlank { null }, cursor) }
-                                    .onSuccess { registry = (registry ?: emptyList()) + it.servers; cursor = it.next }
-                                registryBusy = false
+                    SmallButton(if (registry == null) "Search the registry" else "Search again", onClick = { searchRegistry(query) })
+                    if (registry != null && cursor != null) {
+                        SmallButton("More", onClick = {
+                            if (!registryBusy) {
+                                registryBusy = true
+                                scope.launch {
+                                    runCatching { Graph.api.extensionRegistry(query.trim().ifBlank { null }, cursor) }
+                                        .onSuccess { registry = (registry ?: emptyList()) + it.servers; cursor = it.next }
+                                    registryBusy = false
+                                }
                             }
-                        }
+                        })
                     }
                 }
                 registry?.forEach { server ->

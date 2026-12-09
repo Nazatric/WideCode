@@ -43,7 +43,7 @@ class RuntimeController(
     )
     val log = MutableStateFlow<List<String>>(emptyList())
 
-    private val proot = ProotCommand(paths, prefs)
+    private val proot = ProotCommand(paths, prefs, app)
     @Volatile private var process: Process? = null
     @Volatile private var stopRequested = false
     @Volatile private var installing = false

@@ -202,6 +202,7 @@ private fun Shell(rt: RuntimeState) {
                 "route:onboarded" -> Graph.prefs.onboarded = true
                 "route:github" -> { drawer.close(); nav.root(Route.Settings); nav.push(Route.GitHub) }
                 "route:backup" -> { drawer.close(); nav.root(Route.Settings); nav.push(Route.Backup) }
+                "route:files" -> { drawer.close(); nav.root(Route.Settings); nav.push(Route.FilesAccess) }
                 "route:discover" -> { drawer.close(); nav.root(Route.Settings); nav.push(Route.Discover) }
                 "route:skills" -> { drawer.close(); nav.root(Route.Settings); nav.push(Route.Skills) }
                 "route:phone" -> { drawer.close(); nav.root(Route.Settings); nav.push(Route.PhoneTools) }
@@ -419,6 +420,7 @@ private fun RouteContent(r: Route, nav: Nav, open: () -> Unit) {
         Route.Connectors -> ConnectorsScreen(nav)
         Route.Agents -> AgentsScreen(nav)
         Route.Discover -> app.ocmobile.ui.screens.DiscoverScreen(nav)
+        Route.FilesAccess -> app.ocmobile.ui.screens.FilesScreen(nav)
         Route.Skills -> SkillsScreen(nav)
         is Route.SkillEdit -> app.ocmobile.ui.screens.SkillEditScreen(r.name, nav)
         Route.Server -> ServerScreen(nav)

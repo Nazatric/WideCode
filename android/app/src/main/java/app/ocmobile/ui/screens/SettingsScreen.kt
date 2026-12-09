@@ -247,6 +247,7 @@ fun CapabilitiesScreen(nav: Nav) {
                 SettingsRow("Mega search", subtitle = if (prefs.megaEnabled) "Beta · in the model menu" else "Beta · off", icon = Ic.Globe, onClick = { nav.push(Route.MegaSettings) })
                 SettingsRow("Skills", subtitle = "${app.ocmobile.data.Skills.local().size} skills · type / in a chat", icon = Ic.Scroll, onClick = { nav.push(Route.Skills) })
                 SettingsRow("Discover", subtitle = "MCP servers and skills to install", icon = Ic.Puzzle, onClick = { nav.push(Route.Discover) })
+                SettingsRow("Phone files", subtitle = app.ocmobile.data.PhoneFiles.mode().title.lowercase(), icon = Ic.Folder, onClick = { nav.push(Route.FilesAccess) })
             }
             // WideCode: the empty space under the list gets a small cloud with a hint
             if (Oc.look.id == "cloud") Column(Modifier.fillMaxWidth().padding(top = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {

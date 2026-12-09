@@ -1,10 +1,12 @@
 package app.ocmobile.runtime
 
+import android.content.Context
+import app.ocmobile.data.PhoneFiles
 import app.ocmobile.data.Prefs
 import java.io.File
 
 /** Builds the proot command line: a guest Ubuntu with fake root and a "proper" /proc. */
-class ProotCommand(private val paths: RuntimePaths, private val prefs: Prefs) {
+class ProotCommand(private val paths: RuntimePaths, private val prefs: Prefs, private val context: Context? = null) {
 
     fun env(): Map<String, String> = buildMap {
         put("LD_LIBRARY_PATH", "${paths.nativeDir}:${paths.libDir.path}")
@@ -38,6 +40,8 @@ class ProotCommand(private val paths: RuntimePaths, private val prefs: Prefs) {
             "--bind=${paths.fake}/version:/proc/version",
             "--bind=${File(paths.rootfs, "tmp")}:/dev/shm",
         )
+        // The phone's shared storage, when the chosen mode and Android's All-Files switch both allow it.
+        if (context != null) cmd += PhoneFiles.binds(context)
         val guestEnv = linkedMapOf(
             "HOME" to "/root",
             "USER" to "root",
@@ -51,7 +55,7 @@ class ProotCommand(private val paths: RuntimePaths, private val prefs: Prefs) {
             "NODE_EXTRA_CA_CERTS" to "/etc/ssl/certs/ca-certificates.crt",
             "DEBIAN_FRONTEND" to "noninteractive",
             "TZ" to timeZone(),
-        ).apply { putAll(extraEnv) }
+        ).apply { putAll(PhoneFiles.env()); putAll(extraEnv) }
         cmd += "/usr/bin/env"
         cmd += "-i"
         guestEnv.forEach { (k, v) -> cmd += "$k=$v" }

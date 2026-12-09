@@ -6,6 +6,7 @@ import { Global } from "@opencode/util/global"
 import { Array, Context, Effect, Layer, Schema } from "effect"
 import path from "path"
 import { Environments } from "./environments.js"
+import { ExternalAccess } from "./external-access.js"
 import { Environment } from "./environment/index.js"
 import { EnvironmentPath } from "./environment/path.js"
 import { Flag } from "./flag.js"
@@ -380,15 +381,31 @@ const layer = Layer.effect(
       targets: readonly Target[],
       context: Invocation,
       metadata?: Permission.AssertInput["metadata"],
+      /** Reads are what `read` mode allows without a card; everything else is treated as a change. */
+      operation: "read" | "write" = "write",
     ) {
       const request = externalDirectoryRequest(targets)
       if (!request) return
+      // The phone's own mode decides first, before any saved rule or policy prompt: a workspace-only phone has no
+      // business asking a person a question whose answer is already no.
+      const mode = ExternalAccess.current()
+      const decision = ExternalAccess.decide(mode, operation)
+      if (decision === "deny")
+        return yield* new Permission.BlockedError({
+          rules: [],
+          permission: "external_directory",
+          resources: request.resources,
+          reason: ExternalAccess.refusal(mode),
+        })
+      if (decision === "allow") return
+      const every = decision === "ask-every-time"
+      const coldRequest = every && request.save !== undefined ? { ...request, save: undefined } : request
       const toInput = (item: NonNullable<ReturnType<typeof externalDirectoryRequest>>) => ({
         ...item,
         ...(metadata === undefined ? {} : { metadata }),
         ...Permission.invocation(context),
       })
-      const coldInput = toInput(request)
+      const coldInput = toInput(coldRequest)
       const narrowed = targets.filter(
         (target) =>
           target.externalDirectory !== undefined &&
@@ -412,8 +429,9 @@ const layer = Layer.effect(
           (externalDirectory): Target => ({ ...target, externalDirectory }),
         ),
       )
-      const warmRequest = externalDirectoryRequest(warmed)
-      if (!warmRequest) return
+      const warmedRequest = externalDirectoryRequest(warmed)
+      if (!warmedRequest) return
+      const warmRequest = every && warmedRequest.save !== undefined ? { ...warmedRequest, save: undefined } : warmedRequest
       const warmInput = toInput(warmRequest)
       yield* preAllowed ? permission.assert(warmInput) : permission.assertNotDenied(warmInput)
     })
@@ -437,7 +455,7 @@ const layer = Layer.effect(
           options.siblingOf.environment.path.dirname(options.siblingOf.absolute)
 
       // Filename recovery shares the directory approval, but checks the recovered file's own read rules.
-      if (!sibling) yield* authorizeExternal([target], context)
+      if (!sibling) yield* authorizeExternal([target], context, undefined, "read")
       yield* permission.assert({
         action: "read",
         resources: [target.resource],

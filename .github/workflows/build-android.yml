@@ -132,9 +132,16 @@ jobs:
         run: |
           set -o pipefail
           log="$GITHUB_WORKSPACE/android-unit-tests-release.log"
-          # The release variant has its own BuildConfig (`DEBUG = false`) and its own resource packaging: a test that
-          # only ever runs against `debug` cannot see a release-only regression.
+          # The release variant has its own BuildConfig (`DEBUG = false`) and its own resource packaging, so a suite
+          # that only ever runs against `debug` cannot see a release-only regression.
           if gradle --no-daemon --console=plain :app:testReleaseUnitTest --stacktrace 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          if grep -q "not found in project" "$log"; then
+            # AGP 9.4.1 builds unit tests for one variant (the default `testBuildType`), so there is no release task to
+            # run in this module. Say so out loud rather than pretending: the release configuration is verified on the
+            # APK itself, by `apk_report.py` — the DEX descriptors and manifest bits an install needs.
+            echo "::notice title=release unit tests::no :app:testReleaseUnitTest task in this module (AGP builds unit tests for the default test build type); the release APK is verified by apk_report.py instead"
             exit 0
           fi
           python3 "$GITHUB_WORKSPACE/.github/scripts/annotate.py" "$log" kotlin || true

@@ -11,12 +11,15 @@ on:
     paths:
       - "android/**"
       - "engine/**"
+      # the scripts that decide how a failure is reported are part of the build: a change to them must be exercised
+      - ".github/scripts/**"
       - ".github/workflows/build-android.yml"
     tags: ["v*"]
   pull_request:
     paths:
       - "android/**"
       - "engine/**"
+      - ".github/scripts/**"
       - ".github/workflows/build-android.yml"
   workflow_dispatch:
 

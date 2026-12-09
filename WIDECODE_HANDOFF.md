@@ -109,9 +109,8 @@ boot, the health check would pass, and the chat would break at the first send.
 - **Skills worth installing.** The skills catalog is a curated list of eight repositories. The `skills.sh` /
   `vercel-labs/skills` ecosystem search is not wired: `owner/repo@skill` installs work, discovery of *what* to install
   is a fixed list.
-- **Enable/disable is runtime.** `extensions.toggle` disconnects a server for this process; the config file keeps the
-  entry enabled, so a restart brings it back. Persisting "off" means writing `enabled: false` into the same document the
-  install writes — the merge is there, the write is not.
+- **Nothing skill-specific is durable yet.** An installed skill lives wherever its checkout went; there is no
+  "skills are gone after a reset" story to tell for it, and no update check for a skill whose upstream moved.
 - **Update banner (F).** `OcUpdater` already checks, downloads, health-tests on a spare port and swaps with a
   three-day `opencode.prev`, and `Updater` does the same for the APK. The dismissible on-launch banner is not written:
   today an available engine build surfaces in Settings → Server, not on the chat screen.

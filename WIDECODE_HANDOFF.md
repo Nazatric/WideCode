@@ -69,6 +69,9 @@ before. The `session.retry` hook still has the last word on a proposal the provi
 | M9 Discover screen (android) | **done** | `2d0e439`: `data/Extensions.kt`, `data/Extensions` state shared through `extension.*` events, `ui/screens/DiscoverScreen.kt` (catalog, live registry, badges, "waiting for you", add-from-link), drawer and Settings rows |
 | M10 phone files (A) | **done** | `7298ae4`: `data/PhoneFiles.kt` (three modes), `MANAGE_EXTERNAL_STORAGE` + legacy storage permissions, PRoot `--bind /mnt/phone` (read-only in Read & copy), `core/src/external-access.ts` enforcing the mode in `FileAccess.authorizeExternal`, `ui/screens/FilesScreen.kt`, 8 tests |
 | M11 per-project MCP (fix) | **done** | `c3171f5`: a request carries its directory, approve/remove run inside that project's services (`LocationServiceMap`), the list adopts MCP servers already in `opencode.json` |
+| M12a live MCP status + switch | **done** | `af79b2d`: `extensions.list` reports the engine's connection state per MCP (`connected/pending/disabled/failed/needs_auth` + reason), `extensions.toggle` connects or disconnects without uninstalling, registry results carry catalog badges, Discover rows carry the switch |
+| M12b durable installs | **done** | `9aa7813`: `core/src/extensions/persist.ts` (comment-aware JSONC scanner, tolerant parser, entry merge) + `host.ts` writing `~/.config/opencode/opencode.jsonc` on install and removing the entry on uninstall; 11 tests over the cases that would eat a config |
+| M12c SKILL.md preview | **done** | `0284de5`: `core/src/extensions/preview.ts` + `GET /api/extensions/skill`, capped 200 KB, 8 s timeout, failure-as-sentence; Discover sheet shows the text before Add; 10 unit tests + 1 API test |
 | M12 limit notification (E) | **done** | `47acc23`: `data/LimitNotice.kt` (high-priority, tap → chat), `prefs.autoSwitch` in Settings → Models, auto-switch keeps resending but the notification always says which model took over |
 
 ## Blocking: the app still launches upstream OpenCode, not this engine
@@ -106,8 +109,9 @@ boot, the health check would pass, and the chat would break at the first send.
 - **Skills worth installing.** The skills catalog is a curated list of eight repositories. The `skills.sh` /
   `vercel-labs/skills` ecosystem search is not wired: `owner/repo@skill` installs work, discovery of *what* to install
   is a fixed list.
-- **Badges on the registry results.** Registry entries that cannot run here are labelled "desktop only" from
-  `requirementsOf`; the finer badges (`PRoot Node/Python`, `Heavy · Needs JDK/Ghidra`) are only in the shipped catalog.
+- **Enable/disable is runtime.** `extensions.toggle` disconnects a server for this process; the config file keeps the
+  entry enabled, so a restart brings it back. Persisting "off" means writing `enabled: false` into the same document the
+  install writes — the merge is there, the write is not.
 - **Update banner (F).** `OcUpdater` already checks, downloads, health-tests on a spare port and swaps with a
   three-day `opencode.prev`, and `Updater` does the same for the APK. The dismissible on-launch banner is not written:
   today an available engine build surfaces in Settings → Server, not on the chat screen.

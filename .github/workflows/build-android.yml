@@ -260,6 +260,32 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # ---------- what R8 did to the build that crashed ----------
+      # The release APK of run 48348875554 closed on launch. The shipped APK is no longer minified, and the instruction
+      # that produced it is reproducible: rebuild it here with the *old* ten-line rules file (inline, so this does not
+      # depend on git history being fetched) and let R8 list what it removed. That list is the root cause's shape; the
+      # step cannot fail the build, because a diagnostic must not become a gate.
+      - name: reproduce the shipped build and list what R8 removed
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          cp app/proguard-rules.pro /tmp/proguard-current.pro
+          cat > app/proguard-rules.pro <<'RULES'
+          -keepclassmembers class app.ocmobile.** { *; }
+          -dontwarn okhttp3.internal.platform.**
+          -dontwarn org.conscrypt.**
+          -dontwarn org.bouncycastle.**
+          -dontwarn org.openjsse.**
+          -keep class * implements com.google.firebase.components.ComponentRegistrar { void <init>(); }
+          RULES
+          printf '\n-printusage /tmp/r8-usage.txt\n' >> app/proguard-rules.pro
+          gradle --no-daemon --console=plain :app:assembleRelease -Pwidecode.minify=true > /tmp/r8-rebuild.log 2>&1 \
+            || tail -c 3000 /tmp/r8-rebuild.log
+          cp /tmp/proguard-current.pro app/proguard-rules.pro
+          # Put the unminified APK back: this step must not change what the run publishes.
+          gradle --no-daemon --console=plain :app:assembleRelease > /tmp/r8-restore.log 2>&1 || true
+          python3 "$GITHUB_WORKSPACE/.github/scripts/minify_report.py" /tmp/r8-usage.txt
+
   release:
     name: release / APK + engine
     if: startsWith(github.ref, 'refs/tags/v')

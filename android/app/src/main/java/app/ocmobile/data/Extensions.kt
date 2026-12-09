@@ -52,8 +52,11 @@ data class Extension(
     val progress: String?
         get() {
             if (!installing) return null
-            val label = steps.getOrNull(step - 1) ?: message.takeIf { it.isNotBlank() && it != "Installing" } ?: return null
-            return if (steps.isEmpty()) label else "${step.coerceIn(1, steps.size)} of ${steps.size} · $label"
+            if (steps.isEmpty()) return message.takeIf { it.isNotBlank() && it != "Installing" }
+            // A step before the first and a step past the last both mean "at the edge of the plan": show the step that
+            // is there rather than a number the plan does not have.
+            val at = step.coerceIn(1, steps.size)
+            return "$at of ${steps.size} · ${steps[at - 1]}"
         }
 
     /** How far the install has got, for a bar: -1 when the plan has no steps to count. */

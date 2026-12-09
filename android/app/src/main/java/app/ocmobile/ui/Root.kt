@@ -542,7 +542,6 @@ private fun UndoHost() {
     }
 }
 
-@Composable
 /**
  * The app closed on launch last time. Without this the phone shows a homescreen and nothing else: no cause, no file to
  * send, no way to tell a broken build from a phone that ran out of memory. The trace is on screen, can be copied, and
@@ -581,11 +580,11 @@ private fun StartupCrashHost() {
                 )
             }
             androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallButton("Copy") {
+                SmallButton("Copy", onClick = {
                     val clip = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clip.setPrimaryClip(android.content.ClipData.newPlainText("WideCode crash", text))
                     Graph.chats.toasts.tryEmit("Crash details copied")
-                }
+                })
             }
         }
     }

@@ -348,6 +348,35 @@ them were real product bugs rather than CI noise — a schema validation throw i
 6. **Instrumented tests.** The JVM tests cover folding, digests, crash-loop backoff, and auth encoding. The PRoot
    install path, `ServerService`, and the network monitor need `androidTest` on a device.
 
+## The polish that was left after the crash fix (2026-12-09)
+
+Three things stood between the release build and calling it finished. All three are done; the reasoning is here
+because two of them changed behaviour rather than fixing a crash.
+
+**Installed skills survive the engine restarting.** A skill's files were always durable — `~/.config/opencode/skill/<name>`
+inside the rootfs — but the *record* of the install lived in a `Ref` in `ExtensionService` and nowhere else. Every
+engine restart emptied the phone's Discover list while the skill sat right there on disk, which reads as "it was never
+installed", and reinstalling was the only answer available. The records are now written to
+`~/.config/opencode/widecode-extensions.json` beside the config, on every change (install, deny, remove, adoption from
+`opencode.json`). Missing file or a corrupt one means "empty", never a failed start: records are advisory, the files an
+install wrote are the truth. Hosts with nowhere to write pass no `records` path and keep the previous in-memory
+behaviour, which is what the other tests do. `service.test.ts` covers the round trip through two service instances and
+the rubbish-file case.
+
+**Ubuntu images now say which base they were made from.** The rootfs is unpacked once, 40 MB of operating system, and
+then kept forever because it holds the person's projects, dev tools and skills. Nothing noticed when a later app release
+shipped a newer Ubuntu base. The base digest is written into the image (`/.oc-rootfs`) at unpack time, and Settings
+offers "Refresh Ubuntu" when it differs from `RuntimeController.ROOTFS_SHA`. It is only ever an offer: refreshing deletes
+Ubuntu and everything in it. Images from before the stamp existed cannot be compared with anything, so they are adopted
+as current instead of accused — a wrong "out of date" here costs somebody every project under `/root`.
+`RootfsRefreshTest` pins all four answers.
+
+**Update checks are throttled, and were already wired.** `Updates.lookOnLaunch` checks the engine at most every twelve
+hours (`prefs.updateLookedAt`), `Updater.autoCheck` the APK at most every twelve hours (`prefs.updateCheckedAt`), both
+off the main thread and neither while a remote server is in use. One line on Home says what is available; a dismissal is
+remembered for that exact version only. Verified end to end rather than rewritten: `OcApp` calls `Updates.lookOnLaunch`,
+`HomeScreen` renders `UpdateBanner`.
+
 ## Operational notes
 
 - `targetSdk = 28` is intentional: PRoot executes binaries from `filesDir`, which Android forbids from API 29 up.

@@ -243,6 +243,11 @@ fun CapabilitiesScreen(nav: Nav) {
                     icon = Ic.Refresh,
                     trailing = { OcSwitch(prefs.autoSwitch) { prefs.autoSwitch = it } },
                 )
+                SettingsRow(
+                    "Two profiles, one app",
+                    subtitle = "Logged-in models first; when one runs out the guest lanes answer without a login, and the account stays signed in",
+                    icon = Ic.Users,
+                )
             }
             Spacer(Modifier.height(16.dp))
             SettingsGroup {

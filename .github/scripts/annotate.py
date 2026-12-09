@@ -46,6 +46,25 @@ def select(lines: list[str], kind: str) -> list[str]:
     return [ANSI.sub("", line) for line in lines if any(pattern.search(line) for pattern in BUN_PATTERNS)]
 
 
+TAIL_PATTERN = re.compile(
+    r"FAILED|error:|Error:|Caused by:|Execution failed|What went wrong|Could not|Unresolved|Exception|"
+    r"BUILD FAILED|AAPT|Manifest merger|> Task .*FAILED|No matching|Keystore|jarsigner|apksigner"
+)
+
+
+def fallback(lines: list[str]) -> list[str]:
+    """When nothing matched, the last lines that look like a cause plus the final ones are the only evidence there is."""
+    plain = [ANDROID_PREFIX.sub("", ANSI.sub("", line)) for line in lines]
+    interesting = [line for line in plain if TAIL_PATTERN.search(line)]
+    tail = [line for line in plain if line.strip()][-8:]
+    merged = interesting[-12:] + tail
+    seen: list[str] = []
+    for line in merged:
+        if line not in seen:
+            seen.append(line)
+    return seen
+
+
 def chunk(lines: list[str]) -> list[str]:
     chunks: list[str] = []
     current = ""
@@ -67,8 +86,13 @@ def main() -> int:
     selected = select(read_lines(sys.argv[1]), kind)
     title = "kotlin" if kind == "kotlin" else "test failures"
     if not selected:
-        print(f"::error title={title}::the command failed without diagnostics")
-        return 0
+        # A failure the patterns do not describe is still a failure: post what the log ended with, so a red run always
+        # carries something to act on.
+        selected = fallback(read_lines(sys.argv[1]))
+        title = f"{title} (tail)"
+        if not selected:
+            print(f"::error title={title}::the command failed and the log is empty")
+            return 0
     for piece in chunk(selected)[:MAX_ANNOTATIONS]:
         escaped = piece.replace("%", "%25").replace("\n", "%0A")
         print(f"::error title={title}::{escaped}")

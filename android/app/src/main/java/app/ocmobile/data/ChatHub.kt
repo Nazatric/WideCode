@@ -584,9 +584,16 @@ class ChatHub(private val api: OpenCodeApi, private val events: EventHub, privat
                 val last = chats[id]?.messages?.lastOrNull { it.info.isUser } ?: return@launch
                 val text = last.parts.filter { it.type == "text" && it.raw.str("synthetic") != "true" }.joinToString("\n") { it.text }
                 if (text.isBlank()) return@launch
+                val lane = app.ocmobile.data.Limits.currentLane()
                 val next = app.ocmobile.data.Limits.nextFree(avoid = capped)
                 val tookOver = when {
-                    next != null -> { prefs.providerId = next.first; prefs.modelId = next.second; prefs.variant = ""; toasts.tryEmit("$name's free limit is used up — switched to ${next.third}"); next.third }
+                    next != null -> {
+                        prefs.providerId = next.first; prefs.modelId = next.second; prefs.variant = ""
+                        // Says which profile took over, and that the login and this session are untouched.
+                        val to = app.ocmobile.data.Limits.currentLane()
+                        toasts.tryEmit(app.ocmobile.data.Profiles.handoff(lane, to, next.third))
+                        next.third
+                    }
                     capped != FreeModels.COPILOT_ID && FreeModels.copilotAvailable() && FreeModels.enableCopilot() -> { toasts.tryEmit("$name's free limit is used up — switched to GitHub Copilot"); "GitHub Copilot" }
                     else -> null
                 }

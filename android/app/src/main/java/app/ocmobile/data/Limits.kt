@@ -16,14 +16,32 @@ object Limits {
     /** Whether an error is about a used-up allowance rather than something broken. */
     fun isLimit(name: String?, message: String): Boolean = re.containsMatchIn(message) || name?.contains("RateLimit", true) == true
 
-    /** Another free model to go on with: (provider, model, its name), never the current one; [avoid] skips a provider whose allowance is gone. */
+    /**
+     * Another free model to go on with, never the current one; [avoid] skips a provider whose allowance is gone.
+     *
+     * The order is [Profiles]': a model of the same lane first (a subscription's other models often have their own
+     * allowance), then the guest lanes — the gateway's free tier, OpenRouter's free models, Gemini's free tier — and
+     * never back to a paid model of the account that just ran out.
+     */
     fun nextFree(avoid: String? = null): Triple<String, String, String>? {
         val p = Graph.prefs
-        return Graph.catalog.providers.value.filter { it.id != avoid && it.id != FreeModels.POLLINATIONS_ID }.flatMap { pr -> pr.models.values.map { pr.id to it } }
-            .filter { (pid, m) -> !(pid == p.providerId && m.id == p.modelId) && Team.cost("$pid/${m.id}") == "free" }
-            // the same provider first: its other free models often have their own allowance
-            .sortedByDescending { it.first == p.providerId }
-            .firstOrNull()?.let { (pid, m) -> Triple(pid, m.id, m.name.ifBlank { m.id }) }
+        val models = Graph.catalog.providers.value.filter { it.id != FreeModels.POLLINATIONS_ID }
+            .flatMap { pr -> pr.models.values.map { Triple(pr.id, it.id, it.name.ifBlank { it.id }) } }
+        val lane = { pid: String, mid: String ->
+            val cost = Team.cost("$pid/$mid")
+            Profiles.lane(pid, mid, free = cost == "free", subscription = cost.startsWith("subscription"))
+        }
+        val all = Profiles.routes(models, lane)
+        val current = all.firstOrNull { it.provider == p.providerId && it.model == p.modelId }
+        val picked = Profiles.next(all.filter { it.lane != Profiles.Lane.Account }, current, avoid?.let { setOf(it) } ?: emptySet())
+        return picked?.let { Triple(it.provider, it.model, it.label) }
+    }
+
+    /** The lane the selected model belongs to. */
+    fun currentLane(): Profiles.Lane {
+        val p = Graph.prefs
+        val cost = Team.cost("${p.providerId}/${p.modelId}")
+        return Profiles.lane(p.providerId, p.modelId, free = cost == "free", subscription = cost.startsWith("subscription"))
     }
 
     /** After a reply: if a counted window is 85% spent, say it once for that window. */

@@ -107,12 +107,24 @@ object Extensions {
     private val _installed = MutableStateFlow<List<Extension>>(emptyList())
     val installed: StateFlow<List<Extension>> = _installed
 
+    /**
+     * Whether the engine on the other end has these routes at all.
+     *
+     * The phone can be pointed at an OpenCode build that predates them (or at a remote machine running one). A 404 is
+     * not a failure to hide behind a toast: it means the browser has nothing to browse, and saying which build would
+     * be needed is more useful than retrying.
+     */
+    private val _unavailable = MutableStateFlow(false)
+    val unavailable: StateFlow<Boolean> = _unavailable
+
     private val _catalog = MutableStateFlow<List<CatalogEntry>>(emptyList())
     val catalog: StateFlow<List<CatalogEntry>> = _catalog
 
     suspend fun refresh() {
         // The directory is what lets the engine adopt the MCP servers this project's opencode.json already lists.
-        runCatching { Graph.api.extensions(CHAT_DIR) }.onSuccess { _installed.value = it }
+        runCatching { Graph.api.extensions(CHAT_DIR) }
+            .onSuccess { _installed.value = it; _unavailable.value = false }
+            .onFailure { _unavailable.value = (it as? app.ocmobile.api.ApiException)?.code == 404 }
     }
 
     suspend fun refreshCatalog(q: String? = null, kind: String? = null) {

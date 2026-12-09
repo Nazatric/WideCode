@@ -104,6 +104,7 @@ fun DiscoverScreen(nav: Nav) {
     val c = Oc.c
     val scope = rememberCoroutineScope()
     val installed by Extensions.installed.collectAsState()
+    val unavailable by Extensions.unavailable.collectAsState()
     val catalog by Extensions.catalog.collectAsState()
     var kind by remember { mutableStateOf("all") }
     var query by remember { mutableStateOf("") }
@@ -173,6 +174,26 @@ fun DiscoverScreen(nav: Nav) {
                             .then(if (on) Modifier.background(c.text) else Modifier.border(1.dp, c.border, Oc.pill))
                             .tap { kind = key }.padding(horizontal = 14.dp, vertical = 8.dp),
                     ) { Txt(label, size = 14.sp, color = if (on) c.bg else c.textDim, weight = FontWeight.Medium) }
+                }
+            }
+
+            if (unavailable) {
+                // Better than an empty catalog that looks like "nothing is installable": say what is missing.
+                Row(
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+                        .clip(Oc.round(18.dp)).background(c.surface).border(1.dp, c.border, Oc.round(18.dp)).padding(16.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Ico(Ic.Warning, tint = c.danger, size = 18.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Txt("This engine build has no extension API", size = 16.sp, weight = FontWeight.Medium)
+                        Spacer(Modifier.height(3.dp))
+                        Txt(
+                            "The server WideCode is talking to answers 404 for /api/extensions. MCP servers and skills can still be added by editing opencode.json; the browser appears once the app runs the WideCode engine build.",
+                            size = 14.sp, color = c.textDim, lineHeight = 19.sp,
+                        )
+                    }
                 }
             }
 

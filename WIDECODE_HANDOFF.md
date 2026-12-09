@@ -71,6 +71,32 @@ before. The `session.retry` hook still has the last word on a proposal the provi
 | M11 per-project MCP (fix) | **done** | `c3171f5`: a request carries its directory, approve/remove run inside that project's services (`LocationServiceMap`), the list adopts MCP servers already in `opencode.json` |
 | M12 limit notification (E) | **done** | `47acc23`: `data/LimitNotice.kt` (high-priority, tap → chat), `prefs.autoSwitch` in Settings → Models, auto-switch keeps resending but the notification always says which model took over |
 
+## Blocking: the app still launches upstream OpenCode, not this engine
+
+`RuntimeController.OC_VERSION = "1.19.4"` downloads `opencode-linux-arm64.tar.gz` from `anomalyco/opencode` releases, so
+the process the phone talks to is **upstream OpenCode 1.x**. The WideCode engine in `engine/` serves only `/api/...`
+(`packages/protocol/src/groups/*`): `/global/health`, `/session`, `/mcp`, `/skill`, `/config` and the rest of the 1.x
+surface do not exist in it. `widecode-engine-linux-arm64` is built and published, and `ProotUbuntuEngine`/`EngineSpec`
+can install it, but nothing switches `OC_VERSION` to it — because on that switch the app would lose every call it
+makes.
+
+Two ways forward, in order of honesty about the work involved:
+
+1. **Port the client (`OpenCodeApi.kt`, 46 paths) to the v2 surface.** One file, mechanical, but every response shape
+   differs (`session`, `message`, `part`, `event` are the hard ones) and each caller has to be checked. Until that is
+   done the phone cannot chat with this engine.
+2. **Add a 1.x compatibility group to the engine** (`packages/protocol/src/groups/legacy.ts` + a handler that maps onto
+   the v2 services). Cheaper for the *engine* and expensive to keep correct: every 1.x shape has to be reconstructed
+   from v2 records, and the streaming event names differ too.
+
+What already speaks v2 from the app: `RecoveryApiClient` (`/api/recovery/*`) and `OpenCodeApi`'s extension calls
+(`/api/extensions/*`). On a 1.x server those 404 — which is why the Discover screen now says "this engine build has no
+extension API" instead of showing an empty catalog, and why the extension work is verified against the engine's own
+API tests rather than against the phone.
+
+The one thing that must not happen is switching `OC_VERSION` before the rest of the client is ported: the app would
+boot, the health check would pass, and the chat would break at the first send.
+
 ## Extensions, phone files and limits: what is not done yet
 
 - **Provisioning progress.** An install reports which step is running and the tail of its output, and the Discover card

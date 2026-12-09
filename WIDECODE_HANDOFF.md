@@ -72,33 +72,67 @@ before. The `session.retry` hook still has the last word on a proposal the provi
 | M12a live MCP status + switch | **done** | `af79b2d`: `extensions.list` reports the engine's connection state per MCP (`connected/pending/disabled/failed/needs_auth` + reason), `extensions.toggle` connects or disconnects without uninstalling, registry results carry catalog badges, Discover rows carry the switch |
 | M12b durable installs | **done** | `9aa7813`: `core/src/extensions/persist.ts` (comment-aware JSONC scanner, tolerant parser, entry merge) + `host.ts` writing `~/.config/opencode/opencode.jsonc` on install and removing the entry on uninstall; 11 tests over the cases that would eat a config |
 | M12c SKILL.md preview | **done** | `0284de5`: `core/src/extensions/preview.ts` + `GET /api/extensions/skill`, capped 200 KB, 8 s timeout, failure-as-sentence; Discover sheet shows the text before Add; 10 unit tests + 1 API test |
+| M14 v2 client port + engine runtime (A, B) | **done** | `ad3d674`: `api/V2.kt`, `api/V2Events.kt`, `OpenCodeApi` on `/api/...`, `EventHub` on `/api/event`, `RuntimeController` installing `widecode-engine` (release asset + `.sha256`, or a local file via `prefs.engineLocalPath`), upstream self-updater disabled, `android-contract.test.ts` + `V2ContractTest` |
+| M15 Discover + Connectors fixed (C) | **done** | `197bfe7`: Connectors bounded at 8 s with a sentence per outcome (starting / unreachable / failed) and Try again / Start the engine; the switch writes `disabled` through `extensions.toggle`; Discover paints the shipped `res/raw/catalog.json` (generated from the engine's catalog, 12 MCP + 8 skills) before the engine answers, and tells "no match", "failed" and "loading" apart |
+| M16 free-tier header guard (D1) | **done** | `63682ea`: `providerHeaders()` in `core/src/session/model-request.ts` is the single place the outbound headers are built; `free-tier-headers.test.ts` asserts the `opencode/` prefix survives any name, the client header stays `opencode`, every affinity header is present, and nothing in the tree names the app `widecode` |
+| M17 signed release APK (E) | **done** | `21ff253` (+fix): keystore decoded from `ANDROID_KEYSTORE_BASE64` into `$RUNNER_TEMP`, the other three secrets passed as environment-backed Gradle properties, `:app:assembleRelease`, `apksigner verify` fails the job if a supplied keystore produced a debug-signed APK, artifacts `widecode-release-apk` + `apksigner.txt`, tag release publishes it |
 | M12 limit notification (E) | **done** | `47acc23`: `data/LimitNotice.kt` (high-priority, tap → chat), `prefs.autoSwitch` in Settings → Models, auto-switch keeps resending but the notification always says which model took over |
 
-## Blocking: the app still launches upstream OpenCode, not this engine
+## The v1 → v2 port (done)
 
-`RuntimeController.OC_VERSION = "1.19.4"` downloads `opencode-linux-arm64.tar.gz` from `anomalyco/opencode` releases, so
-the process the phone talks to is **upstream OpenCode 1.x**. The WideCode engine in `engine/` serves only `/api/...`
-(`packages/protocol/src/groups/*`): `/global/health`, `/session`, `/mcp`, `/skill`, `/config` and the rest of the 1.x
-surface do not exist in it. `widecode-engine-linux-arm64` is built and published, and `ProotUbuntuEngine`/`EngineSpec`
-can install it, but nothing switches `OC_VERSION` to it — because on that switch the app would lose every call it
-makes.
+The app used to launch upstream OpenCode 1.19.4 and speak its 1.x surface. It now launches **this** engine and speaks
+v2 only. The whole port lives at one seam: `OpenCodeApi` sends `/api/...` and reads the responses through `api/V2.kt`,
+which turns v2 JSON into the shapes the screens, cards, diff viewer and usage ring were written against. Function
+signatures did not change, so the UI did not move while the wire under it was replaced.
 
-Two ways forward, in order of honesty about the work involved:
+### Endpoint map
 
-1. **Port the client (`OpenCodeApi.kt`, 46 paths) to the v2 surface.** One file, mechanical, but every response shape
-   differs (`session`, `message`, `part`, `event` are the hard ones) and each caller has to be checked. Until that is
-   done the phone cannot chat with this engine.
-2. **Add a 1.x compatibility group to the engine** (`packages/protocol/src/groups/legacy.ts` + a handler that maps onto
-   the v2 services). Cheaper for the *engine* and expensive to keep correct: every 1.x shape has to be reconstructed
-   from v2 records, and the streaming event names differ too.
+| 1.x (gone) | v2 (now) |
+| --- | --- |
+| `GET /global/health` | `GET /api/info` |
+| `GET /session?limit&search` | `GET /api/session?limit&search&archived=false&order=desc` |
+| `POST /session` | `POST /api/session` (`title`, `location.directory`) |
+| `GET/PATCH/DELETE /session/:id` | `GET/PATCH/DELETE /api/session/:id` (`archived`, `permissions`) |
+| `POST /session/:id/fork` | `POST /api/session/:id/fork` |
+| `POST /session/:id/summarize` | `POST /api/session/:id/compact` |
+| `POST /session/:id/abort` | `POST /api/session/:id/interrupt` |
+| `POST /session/:id/revert` / `unrevert` | `POST /api/session/:id/revert/stage` / `DELETE /api/session/:id/revert` |
+| `DELETE /session/:id/message/:mid` | `POST /api/session/:id/revert/stage` (v2 has no single-message delete) |
+| `GET /session/status` | `GET /api/session/active` |
+| `GET /session/:id/message` | `GET /api/session/:id/message?order=asc` (`{data, cursor}`) |
+| `GET /session/:id/diff` | `GET /api/session/:id/diff` |
+| `GET /session/:id/todo` | — (the plan lives on the last `todowrite` call) |
+| `POST /session/:id/prompt_async` | `POST /api/session/:id/model` + `/agent` + `/prompt` |
+| `GET /permission`, `POST /permission/:id/reply` | `GET /api/permission/request`, `POST /api/session/:sid/permission/:id/reply` |
+| `GET /question`, `POST /question/:id/reply` | `GET /api/form`, `POST /api/session/:sid/form/:id/reply` |
+| `GET /config/providers`, `GET /provider` | `GET /api/model` + `GET /api/model/default` |
+| `PUT /auth/:id`, `DELETE /auth/:id` | `POST /api/credential`, `DELETE /api/credential/:id` |
+| `POST /provider/:id/oauth/*` | `POST /api/integration/:id/connect/oauth[/:attempt]` |
+| `GET /config`, `PATCH /config`, `PATCH /global/config` | `GET /api/config`, `PATCH /api/experimental/config` (narrow), `PUT /api/experimental/mcp/:name` for MCP entries |
+| `GET /agent`, `GET /command`, `GET /skill` | `GET /api/agent`, `/api/command`, `/api/skill` |
+| `GET /mcp`, `POST /mcp/:name/connect` | `GET /api/mcp`, `POST /api/experimental/mcp/:name/{connect,disconnect}` |
+| `GET /path`, `GET /project` | `GET /api/location`, `GET /api/project` |
+| `GET /find/file`, `GET /file/content` | `GET /api/fs/find`, `GET /api/fs/read/*` |
+| `GET /global/event` | `GET /api/event` |
 
-What already speaks v2 from the app: `RecoveryApiClient` (`/api/recovery/*`) and `OpenCodeApi`'s extension calls
-(`/api/extensions/*`). On a 1.x server those 404 — which is why the Discover screen now says "this engine build has no
-extension API" instead of showing an empty catalog, and why the extension work is verified against the engine's own
-API tests rather than against the phone.
+### Events
 
-The one thing that must not happen is switching `OC_VERSION` before the rest of the client is ported: the app would
-boot, the health check would pass, and the chat would break at the first send.
+v2 streams a turn as fragments. `api/V2Events.kt` replays them as the events the chat already consumes:
+`session.text.{started,delta,ended}` → `message.part.updated` + `message.part.delta` + the authoritative part;
+`session.reasoning.*` the same with `reasoning` parts; `session.tool.{input.started,called,success,failed}` → `tool`
+parts with the state the cards read; `session.execution.*` → `session.status` busy/idle and a final `session.reload`,
+which re-reads the durable log so a superseded or discarded attempt leaves no ghost text and nothing is duplicated;
+`permission.*`, `form.*` → the same names the sheets use; `recovery.model_switched` → a `model-switched` part rendered
+as an inline "Switched to …" row where the voice changed.
+
+### Proof
+
+- `engine/packages/server/test/android-contract.test.ts` boots the real server in-process, captures 21 route bodies
+  (ids, clocks and paths masked) into `android/app/src/test/resources/v2/`, writes the app's offline catalog from the
+  engine's own catalog, and **fails when the wire drifts** from the committed fixtures.
+- `android/app/src/test/java/app/ocmobile/api/V2ContractTest.kt` reads those fixtures through the same translators the
+  phone runs, plus v2-shaped messages (text + reasoning + tool), deltas, a superseded turn, a recovery handoff, a
+  permission request, a retry, rule translation and prompt building.
 
 ## Extensions, phone files and limits: what is not done yet
 

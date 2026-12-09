@@ -37,16 +37,17 @@ android {
     val keystorePassword = (findProperty("widecode.storePassword") as String?)?.takeIf { it.isNotBlank() }
     val releaseAlias = (findProperty("widecode.keyAlias") as String?)?.takeIf { it.isNotBlank() } ?: "release"
     val keyPassword = (findProperty("widecode.keyPassword") as String?)?.takeIf { it.isNotBlank() }
-    val signingReady = keystorePath != null && java.io.File(keystorePath).isFile && keystorePassword != null && keyPassword != null
+    val signingReady = keystorePath != null && File(keystorePath!!).isFile && keystorePassword != null && keyPassword != null
 
     signingConfigs {
         if (signingReady) {
             create("release") {
-                // Non-null by `signingReady`; the assertion is what tells the script compiler so.
-                storeFile = java.io.File(keystorePath!!)
-                storePassword = keystorePassword
-                keyAlias = releaseAlias
-                keyPassword = keyPassword
+                // The four properties are named explicitly through `this`: bare `storePassword` would resolve to the
+                // local values above and the script would fail to compile.
+                this.storeFile = File(keystorePath!!)
+                this.storePassword = keystorePassword
+                this.keyAlias = releaseAlias
+                this.keyPassword = keyPassword
             }
         }
     }

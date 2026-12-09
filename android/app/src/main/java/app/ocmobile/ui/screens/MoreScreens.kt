@@ -117,15 +117,13 @@ fun ConnectorsScreen(nav: Nav) {
             TopBar("Connectors", left = { IconBtn(Ic.Back, { nav.pop() }) })
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 120.dp)) {
                 val s = status
-                when {
-                    s == null && loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { Spinner(28.dp) }
-                    s == null -> Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (s == null && loading) {
+                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { Spinner(28.dp) }
+                } else if (s == null) {
+                    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         // Say which of the two it is: a cold engine comes back by itself, a broken one does not.
                         val starting = runtime is RuntimeState.Starting || runtime is RuntimeState.NotInstalled
-                        Txt(
-                            error ?: "Could not read the connectors",
-                            size = 16.sp, color = c.danger, lineHeight = 23.sp,
-                        )
+                        Txt(error ?: "Could not read the connectors", size = 16.sp, color = c.danger, lineHeight = 23.sp)
                         Txt(
                             if (starting) "The local engine is still starting. This page fills in as soon as it answers."
                             else "Start the local server, or check that the engine is running.",
@@ -138,25 +136,28 @@ fun ConnectorsScreen(nav: Nav) {
                             }
                         }
                     }
-                    s.isEmpty() -> Txt("No MCP servers configured. Connectors give the agent extra tools — databases, browsers, docs.", Modifier.padding(24.dp), size = 16.sp, color = c.textDim, lineHeight = 23.sp)
-                    else -> SettingsGroup {
-                    s.forEach { (name, v) ->
-                        val st = (v as? JsonObject)?.str("status") ?: "unknown"
-                        val on = st == "connected"
-                        SettingsRow(name, subtitle = (v as? JsonObject)?.str("error") ?: st.replace('_', ' '), icon = Ic.Puzzle, trailing = {
-                            OcSwitch(on) { want ->
-                                // Through the extension API when the engine knows this server: that is what writes the
-                                // switch into opencode.jsonc, so "off" survives a restart instead of coming back on.
-                                scope.launch {
-                                    val known = Extensions.installed.value.firstOrNull { it.kind == "mcp" && it.name == name }
-                                    runCatching {
-                                        if (known != null) Extensions.toggle(known.id, want)
-                                        else if (want) Graph.api.mcpConnect(name) else Graph.api.mcpDisconnect(name)
-                                    }.onFailure { Graph.chats.toasts.tryEmit(it.message ?: "Could not switch $name") }
-                                    load()
+                } else if (s.isEmpty()) {
+                    Txt("No MCP servers configured. Connectors give the agent extra tools — databases, browsers, docs.", Modifier.padding(24.dp), size = 16.sp, color = c.textDim, lineHeight = 23.sp)
+                } else {
+                    SettingsGroup {
+                        s.forEach { (name, v) ->
+                            val st = (v as? JsonObject)?.str("status") ?: "unknown"
+                            val on = st == "connected"
+                            SettingsRow(name, subtitle = (v as? JsonObject)?.str("error") ?: st.replace('_', ' '), icon = Ic.Puzzle, trailing = {
+                                OcSwitch(on) { want ->
+                                    // Through the extension API when the engine knows this server: that is what writes the
+                                    // switch into opencode.jsonc, so "off" survives a restart instead of coming back on.
+                                    scope.launch {
+                                        val known = Extensions.installed.value.firstOrNull { it.kind == "mcp" && it.name == name }
+                                        runCatching {
+                                            if (known != null) Extensions.toggle(known.id, want)
+                                            else if (want) Graph.api.mcpConnect(name) else Graph.api.mcpDisconnect(name)
+                                        }.onFailure { Graph.chats.toasts.tryEmit(it.message ?: "Could not switch $name") }
+                                        load()
+                                    }
                                 }
-                            }
-                        })
+                            })
+                        }
                     }
                 }
             }

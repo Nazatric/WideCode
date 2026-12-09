@@ -35,21 +35,18 @@ android {
      */
     val keystorePath: String? = (findProperty("widecode.storeFile") as String?)?.takeIf { it.isNotBlank() }
     val keystorePassword = (findProperty("widecode.storePassword") as String?)?.takeIf { it.isNotBlank() }
-    val keyAlias = (findProperty("widecode.keyAlias") as String?)?.takeIf { it.isNotBlank() } ?: "release"
+    val releaseAlias = (findProperty("widecode.keyAlias") as String?)?.takeIf { it.isNotBlank() } ?: "release"
     val keyPassword = (findProperty("widecode.keyPassword") as String?)?.takeIf { it.isNotBlank() }
-    val signingReady = keystorePath != null && File(keystorePath).isFile && keystorePassword != null && keyPassword != null
+    val signingReady = keystorePath != null && java.io.File(keystorePath).isFile && keystorePassword != null && keyPassword != null
 
     signingConfigs {
         if (signingReady) {
             create("release") {
-                storeFile = File(keystorePath!!)
+                // Non-null by `signingReady`; the assertion is what tells the script compiler so.
+                storeFile = java.io.File(keystorePath!!)
                 storePassword = keystorePassword
-                this.keyAlias = keyAlias
-                this.keyPassword = keyPassword
-                // Both schemes: v2/v3 for current Android, v1 so the APK still installs on old phones.
-                enableV1Signing = true
-                enableV2Signing = true
-                enableV3Signing = true
+                keyAlias = releaseAlias
+                keyPassword = keyPassword
             }
         }
     }

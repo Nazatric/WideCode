@@ -110,7 +110,10 @@ jobs:
           if gradle --no-daemon --console=plain :app:compileDebugKotlin 2>&1 | tee "$log"; then
             exit 0
           fi
-          python3 "$GITHUB_WORKSPACE/.github/scripts/annotate.py" "$log" kotlin
+          python3 "$GITHUB_WORKSPACE/.github/scripts/annotate.py" "$log" kotlin || true
+          # Annotations cover Kotlin errors; anything else (a Gradle configuration problem, a script error) has to be
+          # visible in the log or the run fails with "without diagnostics" and nobody can act on it.
+          tail -c 6000 "$log"
           exit 1
       - name: unit tests
         run: |
@@ -180,7 +183,8 @@ jobs:
           if gradle --no-daemon --console=plain :app:assembleRelease --stacktrace 2>&1 | tee "$log"; then
             exit 0
           fi
-          python3 "$GITHUB_WORKSPACE/.github/scripts/annotate.py" "$log" kotlin
+          python3 "$GITHUB_WORKSPACE/.github/scripts/annotate.py" "$log" kotlin || true
+          tail -c 6000 "$log"
           exit 1
       - name: verify the signature
         env:

@@ -98,6 +98,8 @@ import { CodeModeAgentsPlugin } from "../tool/plugin/codemode-agents.js"
 import { CodeModeAgents } from "../codemode/agents.js"
 import { CodeModeRepl } from "../codemode/repl.js"
 import { TodoTool } from "../tool/plugin/todo.js"
+import { ExtensionTool } from "../extensions/tool.js"
+import { ExtensionHost } from "../extensions/host.js"
 import { Tool } from "../tool.js"
 import { ToolOutput } from "../tool-output.js"
 import { WebFetchTool } from "../tool/plugin/webfetch.js"
@@ -146,6 +148,7 @@ const nodes = [
   Config.node,
   Credential.node,
   Bus.node,
+  ExtensionHost.node,
   Environment.node,
   FileAccess.node,
   FileMutation.node,
@@ -250,6 +253,7 @@ const pre = [
   SubagentTool.Plugin,
   CodeModeAgentsPlugin.Plugin,
   TodoTool.Plugin,
+  ExtensionTool.Plugin,
   WebFetchTool.Plugin,
   WebSearchTool.Plugin,
   WriteTool.Plugin,

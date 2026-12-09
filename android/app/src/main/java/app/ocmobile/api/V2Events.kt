@@ -325,11 +325,12 @@ class V2Events {
     }
 
     /** What the event saw of a session, in the shape the session list decodes: v2 keeps the directory in `location`. */
-    private fun sessionInfo(event: JsonObject, data: JsonObject): JsonObject = buildJsonObject {
-        data.forEach { (key, value) -> if (key != "location") put(key, value) }
-        event.obj("location")?.str("directory")?.let { directory -> put("directory", directory) }
-        data.obj("location")?.str("directory")?.let { directory -> put("directory", directory) }
-        if (!containsKey("time")) put("time", buildJsonObject { put("created", event.long("created") ?: 0) })
+    private fun sessionInfo(event: JsonObject, data: JsonObject): JsonObject {
+        val fields = data.filterKeys { it != "location" }.toMutableMap()
+        val directory = data.obj("location")?.str("directory") ?: event.obj("location")?.str("directory")
+        if (directory != null) fields["directory"] = JsonPrimitive(directory)
+        if ("time" !in fields) fields["time"] = buildJsonObject { put("created", event.long("created") ?: 0) }
+        return JsonObject(fields)
     }
 
     private fun errorOf(error: JsonObject?): JsonObject {

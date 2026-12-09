@@ -642,21 +642,22 @@ internal object Permissions {
     fun toV2(rules: JsonArray): JsonArray = buildJsonArray {
         rules.forEach { rule ->
             val r = rule as? JsonObject ?: return@forEach
-            add(
-                buildJsonObject {
-                    // Already v2: the field names say so.
-                    if (r.containsKey("effect")) {
-                        put("action", r.str("action") ?: "")
-                        put("resource", r.str("resource") ?: "*")
-                        put("effect", r.str("effect") ?: "ask")
-                        return@add
-                    }
-                    put("action", r.str("permission") ?: r.str("tool") ?: "")
-                    put("resource", r.str("pattern") ?: "*")
-                    // v1 called the verdict `action`; v2 calls the target that and the verdict `effect`.
-                    put("effect", r.str("action") ?: "ask")
-                },
-            )
+            add(Permissions.one(r))
+        }
+    }
+
+    /** One rule. v2's names are `action` (the target), `resource` (the pattern) and `effect` (the verdict). */
+    fun one(r: JsonObject): JsonObject = buildJsonObject {
+        // Rules the app wrote for v2 are passed through untouched.
+        if (r.containsKey("effect")) {
+            put("action", r.str("action") ?: "")
+            put("resource", r.str("resource") ?: "*")
+            put("effect", r.str("effect") ?: "ask")
+        } else {
+            put("action", r.str("permission") ?: r.str("tool") ?: "")
+            put("resource", r.str("pattern") ?: "*")
+            // v1 called the verdict `action`; v2 calls the target that and the verdict `effect`.
+            put("effect", r.str("action") ?: "ask")
         }
     }
 }
@@ -667,9 +668,9 @@ internal object Prompts {
 
     fun toV2(parts: JsonArray): Body {
         val text = StringBuilder()
-        val files = buildJsonArray {}
-        val agents = buildJsonArray {}
-        val skills = buildJsonArray {}
+        val files = mutableListOf<JsonElement>()
+        val agents = mutableListOf<JsonElement>()
+        val skills = mutableListOf<JsonElement>()
         parts.forEach { part ->
             val p = part as? JsonObject ?: return@forEach
             when (p.str("type")) {
@@ -683,18 +684,16 @@ internal object Prompts {
                         url.startsWith("/") -> "file://$url"
                         else -> url
                     }
-                    files.add(
-                        buildJsonObject {
-                            put("uri", uri)
-                            p.str("filename")?.let { put("name", it) }
-                            if (mime.isNotEmpty()) put("description", mime)
-                        },
-                    )
+                    files += buildJsonObject {
+                        put("uri", uri)
+                        p.str("filename")?.let { put("name", it) }
+                        if (mime.isNotEmpty()) put("description", mime)
+                    }
                 }
-                "agent" -> p.str("name")?.let { name -> agents.add(buildJsonObject { put("agent", name) }) }
-                "skill" -> p.str("name")?.let { name -> skills.add(buildJsonObject { put("id", name) }) }
+                "agent" -> p.str("name")?.let { name -> agents += buildJsonObject { put("agent", name) } }
+                "skill" -> p.str("name")?.let { name -> skills += buildJsonObject { put("id", name) } }
             }
         }
-        return Body(text.toString(), files, agents, skills)
+        return Body(text.toString(), JsonArray(files), JsonArray(agents), JsonArray(skills))
     }
 }

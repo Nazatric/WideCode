@@ -138,7 +138,7 @@ object Sync {
         val moved = JsonObject(o + ("info" to JsonObject(info + mapOf("directory" to JsonPrimitive(CHAT_DIR), "path" to JsonPrimitive(CHAT_DIR.trimStart('/'))))))
         val f = Graph.paths.host("/root/.sync/in.json").apply { parentFile?.mkdirs(); writeText(moved.toString()) }
         val out = StringBuilder()
-        val code = Graph.runtime.runGuest(listOf(RuntimeController.OC_BIN, "import", "/root/.sync/in.json"), cwd = CHAT_DIR, timeoutSec = 120) { out.appendLine(it) }
+        val code = Graph.runtime.runGuest(listOf(RuntimeController.ENGINE_BIN, "import", "/root/.sync/in.json"), cwd = CHAT_DIR, timeoutSec = 120) { out.appendLine(it) }
         f.delete()
         if (code != 0) error("import: ${out.toString().trim().takeLast(300)}")
     }

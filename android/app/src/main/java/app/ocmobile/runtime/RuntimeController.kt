@@ -36,10 +36,10 @@ class RuntimeController(
     companion object {
         const val ROOTFS_URL = "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-arm64.tar.gz"
         const val ROOTFS_SHA = "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"
-        /** Reported by Settings and the updater's bookkeeping; the engine version, not upstream OpenCode's. */
-        const val OC_VERSION = ENGINE_VERSION
         /** The engine this app is built against. Bumped together with the client, never independently. */
         const val ENGINE_VERSION = "2.0.0-widecode"
+        /** Reported by Settings and the updater's bookkeeping; the engine version, not upstream OpenCode's. */
+        const val OC_VERSION = ENGINE_VERSION
         const val ENGINE_BIN = "/usr/local/bin/widecode-engine"
         /** The release asset the engine job publishes; the digest sits next to it as `<name>.sha256`. */
         const val ENGINE_URL = "https://github.com/Nazatric/WideCode/releases/latest/download/widecode-engine-linux-arm64"

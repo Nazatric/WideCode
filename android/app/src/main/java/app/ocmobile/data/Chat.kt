@@ -12,6 +12,8 @@ import app.ocmobile.api.Part
 import app.ocmobile.api.arr
 import app.ocmobile.api.obj
 import app.ocmobile.api.str
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -172,7 +174,7 @@ class Chat(val id: String, private val api: OpenCodeApi) {
     private fun reloadSoon() {
         reloadJob?.cancel()
         reloadJob = app.ocmobile.Graph.scope.launch {
-            kotlinx.coroutines.delay(220)
+            delay(220)
             load()
         }
     }

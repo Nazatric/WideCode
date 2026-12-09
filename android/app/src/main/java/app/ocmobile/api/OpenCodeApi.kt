@@ -245,6 +245,12 @@ class OpenCodeApi(private val prefs: Prefs) {
             ),
         )
 
+    /** Per-file diffs of a turn: the same `{file, patch, additions, deletions, status}` rows the diff viewer reads. */
+    suspend fun diff(id: String, directory: String?): JsonArray {
+        val rows = V2.rows(optional("GET", "/api/session/$id/diff", dir(directory)))
+        return buildJsonArray { rows.forEach { add(it) } }
+    }
+
     /** v2 keeps the plan on the session's last `todowrite` call rather than a separate endpoint. */
     suspend fun todos(id: String, directory: String?): JsonArray = JsonArray(emptyList())
 

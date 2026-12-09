@@ -139,7 +139,7 @@ fun ConnectorsScreen(nav: Nav) {
                         }
                     }
                     s.isEmpty() -> Txt("No MCP servers configured. Connectors give the agent extra tools — databases, browsers, docs.", Modifier.padding(24.dp), size = 16.sp, color = c.textDim, lineHeight = 23.sp)
-                else SettingsGroup {
+                    else -> SettingsGroup {
                     s.forEach { (name, v) ->
                         val st = (v as? JsonObject)?.str("status") ?: "unknown"
                         val on = st == "connected"

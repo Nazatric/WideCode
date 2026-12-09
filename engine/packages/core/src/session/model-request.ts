@@ -1,5 +1,31 @@
 export * as SessionModelRequest from "./model-request.js"
 
+/**
+ * The headers every provider call carries.
+ *
+ * `User-Agent: opencode/<channel>/<version>/<name>` and `x-opencode-client` are not decoration: the OpenCode gateway
+ * reads them to identify the client, and free-tier models are refused with `429 FreeUsageLimitError` when they are
+ * missing or rewritten. WideCode is a fork, so the temptation to brand itself here is real — and it would cost every
+ * user their free models. This is the one place the headers are built, so there is one place to test, and the test
+ * asserts the `opencode/` prefix survives any name.
+ */
+export function providerHeaders(
+  app: App.Info,
+  input: { sessionID: string; projectID: string; affinity: string; parentID?: string },
+): Record<string, string> {
+  return {
+    "x-opencode-session-id": input.sessionID,
+    ...(input.parentID ? { "x-opencode-parent-session-id": input.parentID } : {}),
+    "x-session-affinity": input.affinity,
+    "X-Session-Id": input.affinity,
+    ...(input.parentID ? { "x-parent-session-id": input.parentID } : {}),
+    "User-Agent": App.useragent(app),
+    "x-opencode-project": input.projectID,
+    "x-opencode-session": input.affinity,
+    "x-opencode-client": app.name,
+  }
+}
+
 import {
   ai,
   AssistantMessage,
@@ -498,17 +524,12 @@ export const layer = Layer.effect(
       const base = ai.request({
         model: model.model,
         http: {
-          headers: {
-            "x-opencode-session-id": session.id,
-            ...(session.parentID ? { "x-opencode-parent-session-id": session.parentID } : {}),
-            "x-session-affinity": affinity,
-            "X-Session-Id": affinity,
-            ...(session.parentID ? { "x-parent-session-id": session.parentID } : {}),
-            "User-Agent": App.useragent(app),
-            "x-opencode-project": session.projectID,
-            "x-opencode-session": affinity,
-            "x-opencode-client": app.name,
-          },
+          headers: providerHeaders(app, {
+            sessionID: session.id,
+            projectID: session.projectID,
+            affinity,
+            ...(session.parentID ? { parentID: session.parentID } : {}),
+          }),
         },
         // TODO: Persist cache lineage so nested forks reuse the root session's cache key.
         affinity: /^ses_[0-9a-f]{64}$/.test(affinity) ? affinity.slice(4) : affinity,

@@ -280,7 +280,10 @@ fun DiscoverScreen(nav: Nav) {
                             )
                         }
                         if (catalogStatus == Extensions.Status.Failed) {
-                            SmallButton("Try again") { scope.launch { Extensions.refreshCatalog(query.trim().ifBlank { null }, kind.takeIf { it != "all" }) } }
+                            SmallButton(
+                                "Try again",
+                                onClick = { scope.launch { Extensions.refreshCatalog(query.trim().ifBlank { null }, kind.takeIf { it != "all" }) } },
+                            )
                         }
                     }
                 }

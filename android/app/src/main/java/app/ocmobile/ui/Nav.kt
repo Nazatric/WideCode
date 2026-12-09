@@ -25,6 +25,7 @@ sealed interface Route {
     data object PermissionsCfg : Route
     data object Connectors : Route
     data object Agents : Route
+    data object Discover : Route
     data object Skills : Route
     /** "" is a new skill, "builtin:name" a built-in one. */
     data class SkillEdit(val name: String) : Route

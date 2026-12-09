@@ -34,6 +34,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import app.ocmobile.data.Vault
+import app.ocmobile.data.Extensions
+import kotlinx.coroutines.flow.filter
 
 class OcApp : Application() {
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -127,6 +129,11 @@ object Graph {
         events.start(scope)
         chats.start()
         catalog.start()
+        // Extension events arrive when an install starts, finishes or is denied — and when the agent parks a request.
+        // One refresh here keeps the Discover list and any badge built from it agreeing with the engine.
+        scope.launch {
+            events.events.filter { it.type.startsWith("extension.") }.collect { Extensions.refresh() }
+        }
         usage.start()
         ocUpdater = OcUpdater(runtime, scope).also { it.start() }
         Sync.start(a)

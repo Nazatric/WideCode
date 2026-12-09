@@ -292,6 +292,55 @@ class OpenCodeApi(private val prefs: Prefs) {
     suspend fun commands(): List<NamedItem> =
         OcJson.decodeFromJsonElement(ListSerializer(NamedItem.serializer()), call("GET", "/command") ?: JsonArray(emptyList()))
 
+    // ---------- extensions ----------
+
+    suspend fun extensions(): List<app.ocmobile.data.Extension> =
+        OcJson.decodeFromJsonElement(ListSerializer(app.ocmobile.data.Extension.serializer()), call("GET", "/api/extensions") ?: JsonArray(emptyList()))
+
+    suspend fun extensionCatalog(q: String? = null, kind: String? = null): List<app.ocmobile.data.CatalogEntry> =
+        OcJson.decodeFromJsonElement(
+            ListSerializer(app.ocmobile.data.CatalogEntry.serializer()),
+            call("GET", "/api/extensions/catalog", mapOf("q" to q, "kind" to kind)) ?: JsonArray(emptyList()),
+        )
+
+    suspend fun extensionRegistry(q: String? = null, cursor: String? = null): app.ocmobile.data.RegistryPage =
+        OcJson.decodeFromJsonElement(
+            app.ocmobile.data.RegistryPage.serializer(),
+            call("GET", "/api/extensions/registry", mapOf("q" to q, "cursor" to cursor)) ?: JsonObject(emptyMap()),
+        )
+
+    suspend fun extensionRequest(source: String, kind: String? = null, name: String? = null, scope: String? = null, reason: String? = null): app.ocmobile.data.Extension =
+        OcJson.decodeFromJsonElement(
+            app.ocmobile.data.Extension.serializer(),
+            call(
+                "POST",
+                "/api/extensions/request",
+                body = buildJsonObject {
+                    put("source", source)
+                    kind?.let { put("kind", it) }
+                    name?.let { put("name", it) }
+                    scope?.let { put("scope", it) }
+                    reason?.let { put("reason", it) }
+                },
+            ) ?: error("The server did not answer"),
+        )
+
+    suspend fun extensionApprove(id: String): app.ocmobile.data.Extension =
+        OcJson.decodeFromJsonElement(
+            app.ocmobile.data.Extension.serializer(),
+            call("POST", "/api/extensions/" + java.net.URLEncoder.encode(id, "UTF-8") + "/approve") ?: error("The server did not answer"),
+        )
+
+    suspend fun extensionDeny(id: String): app.ocmobile.data.Extension =
+        OcJson.decodeFromJsonElement(
+            app.ocmobile.data.Extension.serializer(),
+            call("POST", "/api/extensions/" + java.net.URLEncoder.encode(id, "UTF-8") + "/deny") ?: error("The server did not answer"),
+        )
+
+    suspend fun extensionRemove(id: String) {
+        call("DELETE", "/api/extensions/" + java.net.URLEncoder.encode(id, "UTF-8"))
+    }
+
     suspend fun skills(): List<NamedItem> =
         OcJson.decodeFromJsonElement(ListSerializer(NamedItem.serializer()), call("GET", "/skill") ?: JsonArray(emptyList()))
 

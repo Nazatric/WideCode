@@ -79,6 +79,7 @@ class Prefs(ctx: Context) {
     var codeSize by str("code_size", "12")                // text size in code and diffs
     var reflectPeriod by str("reflect_period", "month")   // week | month | year
     var reflectOffered by bool("reflect_offered", false)
+    var discoverOffered by bool("discover_offered", false)
     fun group() = listGroup.ifBlank { if (drawerByDay) "day" else "none" }
 
     // Appearance

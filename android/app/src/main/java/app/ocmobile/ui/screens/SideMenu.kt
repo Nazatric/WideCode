@@ -43,6 +43,7 @@ object DrawerSections {
         Section("artifacts", "Artifacts", Ic.Puzzle, Route.Artifacts),
         Section("memory", "Memory", Ic.Sparkle, Route.Memory),
         Section("recovery", "Recovery", Ic.Shield, Route.Recovery),
+        Section("discover", "Discover", Ic.Puzzle, Route.Discover),
         Section("skills", "Skills", Ic.Scroll, Route.Skills),
         Section("team", "Sub-agents", Ic.Users, Route.Team),
         Section("connectors", "Connectors", Ic.Puzzle, Route.Connectors),
@@ -55,6 +56,17 @@ object DrawerSections {
         val o = Graph.prefs.drawerSections.split(',').filter { it.isNotBlank() }
         // Reflect is new: it shows once in menus saved before it, and stays off if turned off after that
         if (!Graph.prefs.reflectOffered) { Graph.prefs.reflectOffered = true; if ("reflect" !in o) (o + "reflect").also { Graph.prefs.drawerSections = it.joinToString(",") }.let { return it } }
+        // Discover replaced the old Connectors row as the place MCP servers and skills come from: show it once, near the top
+        if (!Graph.prefs.discoverOffered) {
+            Graph.prefs.discoverOffered = true
+            if ("discover" !in o) {
+                val next = o.toMutableList()
+                val at = next.indexOf("artifacts").let { if (it >= 0) it + 1 else (next.indexOf("skills") + 1) }
+                if (at in 0..next.size) next.add(at, "discover") else next.add("discover")
+                Graph.prefs.drawerSections = next.joinToString(",")
+                return next
+            }
+        }
         return o
     }
 

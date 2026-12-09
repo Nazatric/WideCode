@@ -1,0 +1,475 @@
+package app.ocmobile.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.ocmobile.Graph
+import app.ocmobile.data.CatalogEntry
+import app.ocmobile.data.Extension
+import app.ocmobile.data.Extensions
+import app.ocmobile.data.RegistryServer
+import app.ocmobile.ui.Nav
+import app.ocmobile.ui.components.IconBtn
+import app.ocmobile.ui.components.Ico
+import app.ocmobile.ui.components.OcSheet
+import app.ocmobile.ui.components.OcTextField
+import app.ocmobile.ui.components.Pill
+import app.ocmobile.ui.components.SectionLabel
+import app.ocmobile.ui.components.SmallButton
+import app.ocmobile.ui.components.TopBar
+import app.ocmobile.ui.components.Txt
+import app.ocmobile.ui.components.tap
+import app.ocmobile.ui.theme.Ic
+import app.ocmobile.ui.theme.Oc
+import app.ocmobile.ui.theme.screenBackdrop
+import kotlinx.coroutines.launch
+
+private val KINDS = listOf("all" to "All", "mcp" to "MCP", "skill" to "Skills", "plugin" to "Plugins")
+
+private fun iconOf(kind: String): ImageVector = when (kind) {
+    "mcp" -> Ic.Server
+    "skill" -> Ic.Scroll
+    else -> Ic.Puzzle
+}
+
+@Composable
+private fun cardShape(): Shape = when (Oc.look.id) {
+    "terminal" -> androidx.compose.ui.graphics.RectangleShape
+    "hairline" -> androidx.compose.foundation.shape.RoundedCornerShape(2.dp)
+    "kimi", "cloud" -> androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+    else -> Oc.round(20.dp)
+}
+
+@Composable
+private fun Modifier.discoverCard(): Modifier {
+    val c = Oc.c
+    val shape = cardShape()
+    val lined = Oc.look.id == "hairline" || Oc.look.id == "terminal"
+    return clip(shape).background(if (lined) c.bg else c.surface)
+        .then(if (lined || Oc.look.id == "notebook") Modifier.border(1.dp, c.border, shape) else Modifier)
+}
+
+/** "1.2 MB" handled by the engine; here only the wording a card needs. */
+private fun stateWords(e: Extension): String = when (e.state) {
+    "pending" -> "Waiting for your Allow"
+    "installing" -> "Installing…"
+    "installed" -> "Installed"
+    "failed" -> "Failed"
+    "denied" -> "Denied"
+    else -> e.state
+}
+
+/**
+ * The browser for everything that extends the agent: MCP servers, skills and plugins.
+ *
+ * Three lists, in the order a person needs them: what is waiting for a decision, what is installed, and what can be
+ * added. Nothing on this screen installs on its own — every card that starts an install ends in the same Allow/Deny,
+ * and the row stays visible until the decision is made so a half-finished install can never be forgotten.
+ */
+@Composable
+fun DiscoverScreen(nav: Nav) {
+    val c = Oc.c
+    val scope = rememberCoroutineScope()
+    val installed by Extensions.installed.collectAsState()
+    val catalog by Extensions.catalog.collectAsState()
+    var kind by remember { mutableStateOf("all") }
+    var query by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf<String?>(null) }
+    var addLink by remember { mutableStateOf(false) }
+    var detail by remember { mutableStateOf<CatalogEntry?>(null) }
+    var remove by remember { mutableStateOf<Extension?>(null) }
+    var registry by remember { mutableStateOf<List<RegistryServer>?>(null) }
+    var cursor by remember { mutableStateOf<String?>(null) }
+    var registryBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { Extensions.refresh() }
+    LaunchedEffect(kind, query) {
+        Extensions.refreshCatalog(query.trim().ifBlank { null }, kind.takeIf { it != "all" })
+    }
+
+    fun act(label: String, body: suspend () -> Unit) {
+        if (busy != null) return
+        busy = label
+        scope.launch {
+            runCatching { body() }
+                .onFailure { Graph.chats.toasts.tryEmit(it.message ?: "Could not reach the engine") }
+            busy = null
+        }
+    }
+
+    fun ask(source: String, k: String? = null, name: String? = null) = act("ask") {
+        val record = Extensions.request(source, k, name)
+        Graph.chats.toasts.tryEmit(
+            if (record.pending) "${record.name} is waiting for your Allow" else "${record.name}: ${record.state}",
+        )
+    }
+
+    fun searchRegistry(q: String) {
+        if (registryBusy) return
+        registryBusy = true
+        scope.launch {
+            runCatching { Graph.api.extensionRegistry(q.trim().ifBlank { null }) }
+                .onSuccess { registry = it.servers; cursor = it.next }
+                .onFailure { Graph.chats.toasts.tryEmit(it.message ?: "The registry did not answer") }
+            registryBusy = false
+        }
+    }
+
+    val pending = installed.filter { it.pending || it.installing }
+    val settled = installed.filter { !it.pending && !it.installing }
+    val shown = catalog.filter { kind == "all" || it.kind == kind }
+
+    Column(Modifier.fillMaxSize().screenBackdrop("Discover1")) {
+        TopBar(
+            "Discover",
+            left = { IconBtn(Ic.Back, { nav.pop() }) },
+            right = { IconBtn(Ic.Plus, { addLink = true }) },
+        )
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 32.dp)) {
+            Txt(
+                "MCP servers give the agent new tools; skills teach it how you like a job done. Installs run inside the phone's Ubuntu, and every one of them waits for your Allow.",
+                Modifier.padding(horizontal = 20.dp).padding(bottom = 14.dp),
+                size = 15.sp, color = c.textDim, lineHeight = 21.sp,
+            )
+
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                KINDS.forEach { (key, label) ->
+                    val on = kind == key
+                    Box(
+                        Modifier.clip(Oc.pill)
+                            .then(if (on) Modifier.background(c.text) else Modifier.border(1.dp, c.border, Oc.pill))
+                            .tap { kind = key }.padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) { Txt(label, size = 14.sp, color = if (on) c.bg else c.textDim, weight = FontWeight.Medium) }
+                }
+            }
+
+            if (pending.isNotEmpty()) {
+                SectionLabel("Waiting for you")
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pending.forEach { e ->
+                        PendingCard(
+                            e,
+                            busy,
+                            onAllow = { act("approve") { Extensions.approve(e.id) } },
+                            onDeny = { act("deny") { Extensions.deny(e.id) } },
+                        )
+                    }
+                }
+            }
+
+            if (settled.isNotEmpty()) {
+                SectionLabel("Installed")
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    settled.forEach { e ->
+                        ExtensionCard(
+                            icon = iconOf(e.kind),
+                            title = e.name,
+                            sub = listOfNotNull(e.source.takeIf { it.isNotBlank() }, stateWords(e)).joinToString(" · "),
+                            badge = null,
+                            tone = if (e.failed) c.danger else c.accent,
+                        ) { remove = e }
+                    }
+                }
+            }
+
+            SectionLabel(if (query.isBlank()) "Catalog" else "Matching “$query”")
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                SearchPill(query, { query = it }, Modifier.fillMaxWidth())
+            }
+            Spacer(Modifier.height(10.dp))
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (shown.isEmpty()) {
+                    Txt(
+                        "Nothing in the shipped catalog matches. Try the registry below, or add a link.",
+                        Modifier.padding(horizontal = 4.dp), size = 15.sp, color = c.textDim, lineHeight = 21.sp,
+                    )
+                }
+                shown.forEach { entry ->
+                    val state = Extensions.stateOf(entry.name)
+                    val mine = settled.firstOrNull { it.name == entry.name && it.kind == entry.kind }
+                    EntryCard(
+                        entry,
+                        installed = mine != null || state == "installed",
+                        onOpen = { detail = entry },
+                        onAdd = { ask(entry.source, entry.kind, entry.name) },
+                    )
+                }
+            }
+
+            SectionLabel("Official MCP Registry")
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Txt(
+                    "Live search over registry.modelcontextprotocol.io. Servers that need a desktop are marked instead of offered: a link that cannot run here is worse than no link.",
+                    size = 14.sp, color = c.textDim, lineHeight = 20.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton(if (registry == null) "Search the registry" else "Search again") { searchRegistry(query) }
+                    if (registry != null && cursor != null) SmallButton("More") {
+                        if (!registryBusy) {
+                            registryBusy = true
+                            scope.launch {
+                                runCatching { Graph.api.extensionRegistry(query.trim().ifBlank { null }, cursor) }
+                                    .onSuccess { registry = (registry ?: emptyList()) + it.servers; cursor = it.next }
+                                registryBusy = false
+                            }
+                        }
+                    }
+                }
+                registry?.forEach { server ->
+                    val source = server.source
+                    ExtensionCard(
+                        icon = Ic.Globe,
+                        title = server.title ?: server.name,
+                        sub = server.unsupported ?: server.description,
+                        badge = if (source == null) "Desktop only" else server.version.takeIf { it.isNotBlank() },
+                        tone = if (source == null) c.textDim else c.accent,
+                    ) { if (source != null) ask(source, "mcp") }
+                }
+                if (registry != null && registry!!.isEmpty()) {
+                    Txt("The registry answered with nothing for that search.", size = 14.sp, color = c.textDim)
+                }
+            }
+        }
+    }
+
+    if (addLink) AddSheet({ addLink = false }) { source, k ->
+        addLink = false
+        ask(source, k)
+    }
+    detail?.let { entry ->
+        EntrySheet(entry, { detail = null }) {
+            detail = null
+            ask(entry.source, entry.kind, entry.name)
+        }
+    }
+    remove?.let { e ->
+        app.ocmobile.ui.components.OcDialog(
+            "Remove ${e.name}?", { remove = null }, confirmText = "Remove", danger = true,
+            onConfirm = { remove = null; act("remove") { Extensions.remove(e.id) } },
+        ) {
+            Txt(
+                if (e.kind == "mcp") "The server entry is deleted. Files it downloaded stay in Ubuntu."
+                else "The ${e.kind} folder is deleted from this phone.",
+                size = 15.sp, color = Oc.c.textDim,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PendingCard(e: Extension, busy: String?, onAllow: () -> Unit, onDeny: () -> Unit) {
+    val c = Oc.c
+    Column(Modifier.fillMaxWidth().discoverCard().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp).clip(cardShape()).background(c.accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                Ico(iconOf(e.kind), tint = c.accent, size = 18.dp)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Txt(e.name, size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
+                Txt(stateWords(e), size = 13.sp, color = c.textDim, maxLines = 1)
+            }
+        }
+        if (e.detail.isNotBlank()) Txt(e.detail, Modifier.padding(top = 10.dp), size = 13.sp, color = c.textDim, lineHeight = 18.sp)
+        if (e.kind == "mcp" && e.permissions.isNotEmpty()) {
+            Txt(
+                "This server will be able to use: ${e.permissions.joinToString(", ")}.",
+                Modifier.padding(top = 6.dp), size = 13.sp, color = c.textDim, lineHeight = 18.sp,
+            )
+        }
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(if (e.installing) "Installing…" else "Allow", onAllow, enabled = busy == null && !e.installing)
+            SmallButton("Deny", onDeny)
+        }
+    }
+}
+
+@Composable
+private fun EntryCard(entry: CatalogEntry, installed: Boolean, onOpen: () -> Unit, onAdd: () -> Unit) {
+    val c = Oc.c
+    Row(Modifier.fillMaxWidth().discoverCard().tap(scale = 0.98f, onClick = onOpen).padding(16.dp)) {
+        Box(Modifier.size(36.dp).clip(cardShape()).background(c.accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+            Ico(iconOf(entry.kind), tint = c.accent, size = 18.dp)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Txt(entry.name, Modifier.weight(1f, fill = false), size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
+                val warn = entry.badges.firstOrNull { it.startsWith("x86") }
+                if (warn != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Txt("desktop only", size = 12.sp, color = c.danger)
+                }
+            }
+            if (entry.description.isNotBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Txt(entry.description, size = 14.sp, color = c.textDim, maxLines = 2, lineHeight = 19.sp)
+            }
+            if (entry.badges.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    entry.badges.take(2).forEach { b ->
+                        Box(Modifier.clip(Oc.pill).background(c.surface).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                            Txt(b, size = 11.sp, color = c.textDim, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        if (installed) {
+            Txt("Installed", size = 13.sp, color = c.textDim, modifier = Modifier.padding(top = 10.dp))
+        } else {
+            SmallButton("Add", onAdd)
+        }
+    }
+}
+
+@Composable
+private fun ExtensionCard(
+    icon: ImageVector,
+    title: String,
+    sub: String,
+    badge: String?,
+    tone: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit,
+) {
+    val c = Oc.c
+    Row(Modifier.fillMaxWidth().discoverCard().tap(scale = 0.98f, onClick = onClick).padding(16.dp)) {
+        Box(Modifier.size(36.dp).clip(cardShape()).background(tone.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+            Ico(icon, tint = tone, size = 18.dp)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Txt(title, Modifier.weight(1f, fill = false), size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
+                if (badge != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Txt(badge, size = 12.sp, color = c.textDim, maxLines = 1)
+                }
+            }
+            if (sub.isNotBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Txt(sub, size = 14.sp, color = c.textDim, maxLines = 2, lineHeight = 19.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchPill(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val c = Oc.c
+    Row(
+        modifier.clip(Oc.pill).background(c.surface).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Ico(Ic.Search, tint = c.textDim, size = 18.dp)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Txt("Search MCP servers and skills", size = 16.sp, color = c.textDim)
+            BasicTextField(
+                value,
+                onChange,
+                singleLine = true,
+                textStyle = TextStyle(color = c.text, fontSize = 16.sp, fontFamily = Oc.body),
+                cursorBrush = SolidColor(c.text),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** One catalog entry in full: what it does, what it needs, and what it will be allowed to do. */
+@Composable
+private fun EntrySheet(entry: CatalogEntry, onDismiss: () -> Unit, onAdd: () -> Unit) {
+    val c = Oc.c
+    OcSheet(onDismiss, title = entry.name) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Txt(entry.description.ifBlank { "No description." }, size = 15.sp, color = c.textDim, lineHeight = 21.sp)
+            if (entry.badges.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    entry.badges.forEach { b ->
+                        Txt("·  $b — ${Extensions.badgeHint[b] ?: "runs here"}", size = 13.sp, color = c.textDim, lineHeight = 18.sp)
+                    }
+                }
+            }
+            entry.requirements?.takeIf { it.isNotEmpty() }?.let { reqs ->
+                Txt("Installs: ${reqs.joinToString(", ")}", size = 13.sp, color = c.textDim, lineHeight = 18.sp)
+            }
+            entry.permissions?.takeIf { it.isNotEmpty() }?.let { perms ->
+                Txt("Android permissions: ${perms.joinToString(", ")}", size = 13.sp, color = c.textDim, lineHeight = 18.sp)
+            }
+            Txt(
+                "Source: ${entry.source}",
+                size = 13.sp, color = c.textDim, family = Oc.mono, lineHeight = 18.sp,
+            )
+            Pill("Add ${entry.kind.uppercase()}", onAdd, Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/** Add from a link: a GitHub repository, an npm or PyPI package, or a remote MCP endpoint. */
+@Composable
+private fun AddSheet(onDismiss: () -> Unit, onAdd: (String, String?) -> Unit) {
+    val c = Oc.c
+    var source by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf("mcp") }
+    OcSheet(onDismiss, title = "Add from a link") {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Txt(
+                "owner/repo, owner/repo@skill, a GitHub link, npm:package, pypi:package, uvx:package, or an https MCP endpoint.",
+                size = 14.sp, color = c.textDim, lineHeight = 20.sp,
+            )
+            OcTextField(source, { source = it }, placeholder = "LaurieWired/GhidraMCP", mono = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("mcp" to "MCP", "skill" to "Skill").forEach { (key, label) ->
+                    val on = kind == key
+                    Box(
+                        Modifier.clip(Oc.pill)
+                            .then(if (on) Modifier.background(c.text) else Modifier.border(1.dp, c.border, Oc.pill))
+                            .tap { kind = key }.padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) { Txt(label, size = 14.sp, color = if (on) c.bg else c.textDim, weight = FontWeight.Medium) }
+                }
+            }
+            Pill("Ask to install", { onAdd(source.trim(), kind) }, Modifier.fillMaxWidth(), enabled = source.isNotBlank())
+        }
+    }
+}

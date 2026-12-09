@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import app.ocmobile.data.Vault
 import app.ocmobile.data.Extensions
+import app.ocmobile.data.Updates
 import kotlinx.coroutines.flow.filter
 
 class OcApp : Application() {
@@ -137,7 +138,7 @@ object Graph {
         usage.start()
         ocUpdater = OcUpdater(runtime, scope).also { it.start() }
         // One throttled look on launch: a banner if there is something newer, nothing at all if there is not.
-        app.ocmobile.data.Updates.lookOnLaunch(scope)
+        Updates.lookOnLaunch(scope)
         Sync.start(a)
         Scheduler.load(a)
         PhoneBridge.start()

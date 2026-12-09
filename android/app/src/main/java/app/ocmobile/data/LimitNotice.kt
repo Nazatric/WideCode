@@ -6,7 +6,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import app.ocmobile.Graph
-import app.ocmobile.I18n
 import app.ocmobile.MainActivity
 
 /**

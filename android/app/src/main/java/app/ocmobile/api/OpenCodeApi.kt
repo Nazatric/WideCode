@@ -294,8 +294,11 @@ class OpenCodeApi(private val prefs: Prefs) {
 
     // ---------- extensions ----------
 
-    suspend fun extensions(): List<app.ocmobile.data.Extension> =
-        OcJson.decodeFromJsonElement(ListSerializer(app.ocmobile.data.Extension.serializer()), call("GET", "/api/extensions") ?: JsonArray(emptyList()))
+    suspend fun extensions(directory: String? = null): List<app.ocmobile.data.Extension> =
+        OcJson.decodeFromJsonElement(
+            ListSerializer(app.ocmobile.data.Extension.serializer()),
+            call("GET", "/api/extensions", mapOf("directory" to directory)) ?: JsonArray(emptyList()),
+        )
 
     suspend fun extensionCatalog(q: String? = null, kind: String? = null): List<app.ocmobile.data.CatalogEntry> =
         OcJson.decodeFromJsonElement(
@@ -309,7 +312,14 @@ class OpenCodeApi(private val prefs: Prefs) {
             call("GET", "/api/extensions/registry", mapOf("q" to q, "cursor" to cursor)) ?: JsonObject(emptyMap()),
         )
 
-    suspend fun extensionRequest(source: String, kind: String? = null, name: String? = null, scope: String? = null, reason: String? = null): app.ocmobile.data.Extension =
+    suspend fun extensionRequest(
+        source: String,
+        kind: String? = null,
+        name: String? = null,
+        scope: String? = null,
+        reason: String? = null,
+        directory: String? = null,
+    ): app.ocmobile.data.Extension =
         OcJson.decodeFromJsonElement(
             app.ocmobile.data.Extension.serializer(),
             call(
@@ -321,6 +331,7 @@ class OpenCodeApi(private val prefs: Prefs) {
                     name?.let { put("name", it) }
                     scope?.let { put("scope", it) }
                     reason?.let { put("reason", it) }
+                    directory?.let { put("directory", it) }
                 },
             ) ?: error("The server did not answer"),
         )

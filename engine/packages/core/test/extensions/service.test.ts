@@ -153,13 +153,13 @@ describe("ExtensionService", () => {
     const rows = await run(
       Effect.gen(function* () {
         const service = yield* ExtensionService.Service
-        yield* service.adopt("phone", { type: "remote", url: "http://127.0.0.1:41337/mcp" }, "builtin:phone")
+        yield* service.adopt("phone", "builtin:phone")
         return yield* service.list()
       }),
       handler,
     )
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ id: "mcp:phone", state: "installed", catalog: "Phone", message: "Remote" })
+    expect(rows[0]).toMatchObject({ id: "mcp:phone", state: "installed", catalog: "Phone" })
   })
 
   test("the approval event carries the permissions and the weight the card shows", () => {

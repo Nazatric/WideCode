@@ -143,7 +143,7 @@ export const makeHandler = Effect.fn("Extensions.makeHandler")(function* () {
       return yield* Effect.fail(new Error("plugins are installed from their package name in settings, not from a checkout"))
     })
 
-  const remove: ExtensionService.HandlerShape<any>["remove"] = (kind, name) =>
+  const remove: ExtensionService.HandlerShape<any>["remove"] = (kind, name, directory) =>
     Effect.gen(function* () {
       if (kind === "mcp") {
         const mcp: McpService.Interface = yield* McpService.Service

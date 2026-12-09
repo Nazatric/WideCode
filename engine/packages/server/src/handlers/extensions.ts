@@ -1,6 +1,11 @@
 import { ExtensionCatalog } from "@opencode/core/extensions/catalog"
 import { ExtensionRegistry } from "@opencode/core/extensions/registry"
 import { ExtensionService } from "@opencode/core/extensions/service"
+import { LocationServiceMap } from "@opencode/core/location-service-map"
+import { Location } from "@opencode/core/location"
+import { AbsolutePath } from "@opencode/schema/schema"
+import { Context, Option } from "effect"
+import { Mcp as McpService } from "@opencode/core/mcp/index"
 import { ExtensionSource } from "@opencode/core/extensions/source"
 import { Effect } from "effect"
 import { InvalidRequestError } from "@opencode/protocol/errors"
@@ -24,6 +29,35 @@ const describe = (error: unknown) =>
 export const ExtensionsHandler = HttpApiBuilder.group(Api, "server.extensions", (handlers) =>
   Effect.gen(function* () {
     const extensions = yield* ExtensionService.Service
+    const locations = yield* LocationServiceMap.Service
+
+    /**
+     * Runs `effect` inside the project's own services.
+     *
+     * What is installed is a device-wide fact, but an MCP connection belongs to a project: the entry goes into that
+     * project's `opencode.json` and its tools appear in that project's chats. Running the install there — rather than in
+     * the global scope — is what makes "install it and use it right now" true instead of "restart the app".
+     */
+    const inProject = <A, E>(directory: string, effect: Effect.Effect<A, E, any>) =>
+      Effect.gen(function* () {
+        const ref = LocationServiceMap.canonical(Location.Ref.make({ directory: AbsolutePath.make(directory) }))
+        const context = yield* locations.contextEffectOption(ref).pipe(Effect.orDie, Effect.scoped)
+        if (Option.isNone(context))
+          return yield* Effect.fail(
+            new InvalidRequestError({
+              message: `No project is open at ${directory}. Open it, then install again — an MCP server's tools belong to a project.`,
+            }) as E,
+          )
+        return yield* Effect.provide(context.value)(effect)
+      })
+
+    /** The MCP service of a project, when that project is already open. */
+    const mcpOf = (directory: string) =>
+      Effect.gen(function* () {
+        const ref = LocationServiceMap.canonical(Location.Ref.make({ directory: AbsolutePath.make(directory) }))
+        const context = yield* locations.contextEffectOption(ref).pipe(Effect.orDie, Effect.scoped)
+        return Option.flatMap(context, (services) => Context.getOption(services, McpService.Service))
+      })
     const registry = new ExtensionRegistry.Client((url, init) =>
       Effect.runPromise(Effect.promise(() => fetch(url, init as RequestInit))).then((response) => ({
         ok: response.ok,
@@ -33,7 +67,28 @@ export const ExtensionsHandler = HttpApiBuilder.group(Api, "server.extensions", 
     )
 
     return handlers
-      .handle("extensions.list", () => extensions.list())
+      .handle(
+        "extensions.list",
+        Effect.fnUntraced(function* (ctx) {
+          const directory = ctx.query.directory
+          if (directory) {
+            // A project's opencode.json can list MCP servers WideCode did not install. They are installed by any honest
+            // reading of the word, so the list adopts them: a server someone configured by hand should not be the one
+            // the Discover screen pretends not to know about. Adoption is a convenience, so a project that is not open
+            // is not a reason for the list to fail.
+            yield* Effect.gen(function* () {
+              const mcp = yield* mcpOf(directory)
+              if (Option.isNone(mcp)) return
+              const known = new Set(
+                (yield* extensions.list()).filter((item) => item.kind === "mcp").map((item) => item.name),
+              )
+              for (const server of yield* mcp.value.servers())
+                if (!known.has(server.name)) yield* extensions.adopt(server.name, server.title ?? server.name, directory)
+            }).pipe(Effect.catch(() => Effect.void))
+          }
+          return yield* extensions.list()
+        }),
+      )
       .handle("extensions.catalog", (ctx) => {
         const kind = ctx.query.kind
         const category = ctx.query.category as ExtensionCatalog.Entry["category"] | undefined
@@ -84,9 +139,9 @@ export const ExtensionsHandler = HttpApiBuilder.group(Api, "server.extensions", 
       .handle(
         "extensions.approve",
         Effect.fnUntraced(function* (ctx) {
-          return yield* extensions
-            .approve(ctx.params.id)
-            .pipe(Effect.mapError((error) => new InvalidRequestError({ message: describe(error) })))
+          const record = (yield* extensions.list()).find((item) => item.id === ctx.params.id)
+          const approved = record?.directory ? inProject(record.directory, extensions.approve(ctx.params.id)) : extensions.approve(ctx.params.id)
+          return yield* approved.pipe(Effect.mapError((error) => new InvalidRequestError({ message: describe(error) })))
         }),
       )
       .handle(
@@ -100,9 +155,9 @@ export const ExtensionsHandler = HttpApiBuilder.group(Api, "server.extensions", 
       .handle(
         "extensions.remove",
         Effect.fnUntraced(function* (ctx) {
-          yield* extensions
-            .remove(ctx.params.id)
-            .pipe(Effect.mapError((error) => new InvalidRequestError({ message: describe(error) })))
+          const record = (yield* extensions.list()).find((item) => item.id === ctx.params.id)
+          const removed = record?.directory ? inProject(record.directory, extensions.remove(ctx.params.id)) : extensions.remove(ctx.params.id)
+          yield* removed.pipe(Effect.mapError((error) => new InvalidRequestError({ message: describe(error) })))
           return HttpApiSchema.NoContent.make()
         }),
       )

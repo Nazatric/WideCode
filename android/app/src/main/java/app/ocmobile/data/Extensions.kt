@@ -93,7 +93,8 @@ object Extensions {
     val catalog: StateFlow<List<CatalogEntry>> = _catalog
 
     suspend fun refresh() {
-        runCatching { Graph.api.extensions() }.onSuccess { _installed.value = it }
+        // The directory is what lets the engine adopt the MCP servers this project's opencode.json already lists.
+        runCatching { Graph.api.extensions(CHAT_DIR) }.onSuccess { _installed.value = it }
     }
 
     suspend fun refreshCatalog(q: String? = null, kind: String? = null) {
@@ -102,7 +103,7 @@ object Extensions {
 
     /** Ask for an install. Returns the parked record; the state stays `pending` until the person decides. */
     suspend fun request(source: String, kind: String?, name: String? = null, scope: String? = null, reason: String? = null): Extension {
-        val record = Graph.api.extensionRequest(source, kind, name, scope, reason)
+        val record = Graph.api.extensionRequest(source, kind, name, scope, reason, CHAT_DIR)
         refresh()
         return record
     }

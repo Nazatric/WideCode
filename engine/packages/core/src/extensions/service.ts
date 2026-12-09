@@ -1,6 +1,5 @@
 export * as ExtensionService from "./service.js"
 
-import { Mcp } from "@opencode/schema/mcp"
 import { Clock, Context, Effect, Layer, Ref, Schema } from "effect"
 import { ExtensionCatalog } from "./catalog.js"
 import { planMcp, planPlugin, planSkill, type AndroidPermission, type InstallPlan, type SkillScope } from "./plan.js"
@@ -34,6 +33,8 @@ export interface Extension {
   readonly heavy: boolean
   readonly message: string
   readonly updatedAt: number
+  /** The project an MCP entry belongs to; MCP connections are per-Location, skills and plugins are not. */
+  readonly directory: string
 }
 
 export class InvalidSource extends Schema.TaggedError<InvalidSource>()("Extensions.InvalidSource", {
@@ -57,6 +58,7 @@ export interface Request {
   readonly environment?: Readonly<Record<string, string>>
   readonly permissions?: ReadonlyArray<AndroidPermission>
   readonly reason?: string
+  readonly directory?: string
 }
 
 /** The work an approved install does. A fake in tests; `Mcp.Service` plus PRoot on the phone. */
@@ -65,7 +67,7 @@ export interface HandlerShape<R = any> {
     plan: InstallPlan & { readonly source: Source },
     progress: (label: string, output?: string) => Effect.Effect<void>,
   ) => Effect.Effect<void, Error, R>
-  readonly remove: (kind: Kind, name: string) => Effect.Effect<void, Error, R>
+  readonly remove: (kind: Kind, name: string, directory?: string) => Effect.Effect<void, Error, R>
 }
 
 export class Handler extends Context.Service<Handler, HandlerShape<any>>()("@opencode/Extensions/Handler") {}
@@ -80,7 +82,7 @@ export interface Interface {
   readonly deny: (id: string) => Effect.Effect<Extension, NotFound>
   readonly remove: (id: string) => Effect.Effect<void, NotFound | Unavailable | Error, any>
   /** Registers an MCP that is already in `opencode.json`, so the list shows catalog entries it did not install. */
-  readonly adopt: (name: string, config: Mcp.ServerConfig, source: string) => Effect.Effect<void>
+  readonly adopt: (name: string, source: string, directory?: string) => Effect.Effect<void>
   /** The plan an install would run, for the confirm sheet. */
   readonly preview: (input: Request) => Effect.Effect<InstallPlan & { readonly source: Source }, InvalidSource>
 }
@@ -144,6 +146,7 @@ export const make = Effect.fn("Extensions.make")(function* (options: Options = {
       heavy: Runtime.isHeavy(built.steps),
       message: input.reason ?? built.notes[0] ?? "Waiting for your OK",
       updatedAt: now,
+      directory: input.directory ?? "",
     }
     yield* put(record)
     return record
@@ -178,7 +181,7 @@ export const make = Effect.fn("Extensions.make")(function* (options: Options = {
     yield* settle(id, "installing", "Installing")
     const progress = (label: string, output?: string) =>
       settle(id, "installing", output ? `${label}: ${output}` : label).pipe(Effect.ignore)
-    const result = yield* handler.install(built, progress).pipe(
+    const result = yield* handler.install({ ...built, directory: found.directory }, progress).pipe(
       Effect.as(true),
       Effect.catch((error) => settle(id, "failed", error.message).pipe(Effect.as(false))),
     )
@@ -194,7 +197,7 @@ export const make = Effect.fn("Extensions.make")(function* (options: Options = {
   const remove = Effect.fn("Extensions.remove")(function* (id: string) {
     const found = yield* require(id)
     if (handler === undefined) return yield* new Unavailable({ message: "no installer is available in this process" })
-    yield* handler.remove(found.kind, found.name)
+    yield* handler.remove(found.kind, found.name, found.directory)
     yield* Ref.update(records, (current) => {
       const next = new Map(current)
       next.delete(id)
@@ -202,7 +205,13 @@ export const make = Effect.fn("Extensions.make")(function* (options: Options = {
     })
   })
 
-  const adopt = Effect.fn("Extensions.adopt")(function* (name: string, config: Mcp.ServerConfig, source: string) {
+  /**
+   * Records a server that is already configured — by hand in `opencode.json`, or by an earlier WideCode — as installed.
+   *
+   * Adoption is how a project that predates this screen still shows up in it: an MCP someone wrote themselves should
+   * not be the one server the browser pretends not to know about.
+   */
+  const adopt = Effect.fn("Extensions.adopt")(function* (name: string, source: string, directory = "") {
     const now = yield* Clock.currentTimeMillis
     yield* put({
       id: `mcp:${name}`,
@@ -214,8 +223,9 @@ export const make = Effect.fn("Extensions.make")(function* (options: Options = {
       permissions: [],
       downloadMb: 0,
       heavy: false,
-      message: config.type === "remote" ? "Remote" : "Connected",
+      message: "Configured in this project",
       updatedAt: now,
+      directory,
     })
   })
 

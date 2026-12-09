@@ -26,6 +26,8 @@ export const Record = Schema.Struct({
   heavy: Schema.Boolean,
   message: Schema.String,
   updatedAt: Schema.Number,
+  /** The project an MCP entry belongs to; empty for skills and plugins. */
+  directory: Schema.optional(Schema.String),
 }).annotate({ identifier: "Extension.Record" })
 
 export const Entry = Schema.Struct({
@@ -60,6 +62,8 @@ export const RegistryPage = Schema.Struct({
 
 export const RequestPayload = Schema.Struct({
   source: Schema.String,
+  /** The project an MCP server is installed into; ignored for skills and plugins. */
+  directory: Schema.optional(Schema.String),
   kind: Schema.optional(Kind),
   name: Schema.optional(Schema.String),
   scope: Schema.optional(Schema.Literals(["global", "project"])),
@@ -80,6 +84,10 @@ const RegistryQuery = Schema.Struct({
 export const ExtensionsGroup = HttpApiGroup.make("server.extensions")
   .add(
     HttpApiEndpoint.get("extensions.list", "/api/extensions", {
+      query: Schema.Struct({
+        /** When given, MCP servers already configured in that project are adopted into the list. */
+        directory: Schema.optional(Schema.String),
+      }),
       success: Schema.Array(Record),
     }).annotateMerge(
       OpenApi.annotations({

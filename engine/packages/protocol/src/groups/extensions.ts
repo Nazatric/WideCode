@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { InvalidRequestError } from "../errors.js"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
 
 /**
@@ -68,6 +69,13 @@ export const Server = Schema.Struct({
   badges: Schema.Array(Schema.String),
 }).annotate({ identifier: "Extension.RegistryServer" })
 
+export const SkillPreview = Schema.Struct({
+  /** The SKILL.md text, capped at 200 KB by the engine. */
+  markdown: Schema.String,
+  url: Schema.String,
+  truncated: Schema.Boolean,
+}).annotate({ identifier: "Extension.SkillPreview" })
+
 export const RegistryPage = Schema.Struct({
   servers: Schema.Array(Server),
   next: Schema.optional(Schema.String),
@@ -132,6 +140,20 @@ export const ExtensionsGroup = HttpApiGroup.make("server.extensions")
         summary: "Search the Official MCP Registry",
         description:
           "Proxies the keyless registry so the phone never parses it: each server comes back with the source WideCode would install, or the reason it cannot run here.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.get("extensions.skill", "/api/extensions/skill", {
+      query: Schema.Struct({ source: Schema.String }),
+      success: SkillPreview,
+      error: InvalidRequestError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "extensions.skill",
+        summary: "Read a skill before installing it",
+        description:
+          "Fetches the SKILL.md a GitHub link or owner/repo@skill points at, so the app can show the instructions a person is being asked to trust. Nothing is installed.",
       }),
     ),
   )

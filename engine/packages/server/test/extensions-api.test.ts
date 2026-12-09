@@ -109,6 +109,16 @@ it.live("only an MCP server can be switched on and off, and an unknown id is a 4
   }),
 )
 
+it.live("a skill preview that cannot be fetched is a 400 with the reason, not a 500", () =>
+  Effect.gen(function* () {
+    const { call } = yield* server
+    // npm has no SKILL.md: the refusal comes before any request leaves the phone.
+    const refused = yield* call("GET", "/api/extensions/skill?source=npm:%40scope%2Fpkg")
+    expect(refused.status).toBe(400)
+    expect(JSON.stringify(refused.body)).toContain("GitHub")
+  }),
+)
+
 it.live("the registry is proxied, and an unreachable registry is an empty page rather than an error", () =>
   Effect.gen(function* () {
     const { call } = yield* server

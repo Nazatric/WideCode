@@ -10,6 +10,7 @@ export * as Extensions from "./index.js"
  */
 export * as Catalog from "./catalog.js"
 export * as Plan from "./plan.js"
+export * as Preview from "./preview.js"
 export * as Registry from "./registry.js"
 export * as Runtime from "./runtime.js"
 export * as Source from "./source.js"

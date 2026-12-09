@@ -85,6 +85,10 @@ data class RegistryServer(
     val unsupported: String? = null,
 )
 
+/** A SKILL.md read before installing: the instructions, the URL they came from, and whether they were cut. */
+@Serializable
+data class SkillPreview(val markdown: String, val url: String = "", val truncated: Boolean = false)
+
 @Serializable
 data class RegistryPage(val servers: List<RegistryServer> = emptyList(), val next: String? = null)
 
@@ -143,6 +147,9 @@ object Extensions {
     suspend fun deny(id: String) { Graph.api.extensionDeny(id); refresh() }
 
     suspend fun remove(id: String) { Graph.api.extensionRemove(id); refresh() }
+
+    /** Reads a skill's SKILL.md so the person can see what they are being asked to trust. */
+    suspend fun preview(source: String): SkillPreview = Graph.api.extensionSkill(source)
 
     /** Switches an MCP server on or off without uninstalling it: its entry and files stay, its tools come and go. */
     suspend fun toggle(id: String, enabled: Boolean) {

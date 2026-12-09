@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -459,6 +460,10 @@ private fun SearchPill(value: String, onChange: (String) -> Unit, modifier: Modi
 @Composable
 private fun EntrySheet(entry: CatalogEntry, onDismiss: () -> Unit, onAdd: () -> Unit) {
     val c = Oc.c
+    val scope = rememberCoroutineScope()
+    var preview by remember { mutableStateOf<app.ocmobile.data.SkillPreview?>(null) }
+    var previewBusy by remember { mutableStateOf(false) }
+    var previewError by remember { mutableStateOf<String?>(null) }
     OcSheet(onDismiss, title = entry.name) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp),
@@ -482,6 +487,41 @@ private fun EntrySheet(entry: CatalogEntry, onDismiss: () -> Unit, onAdd: () -> 
                 "Source: ${entry.source}",
                 size = 13.sp, color = c.textDim, family = Oc.mono, lineHeight = 18.sp,
             )
+            // A skill is instructions the agent will follow, so "add" without "read" is asking for trust. The text is
+            // fetched from the raw GitHub host, capped, and shown here before anything is installed.
+            if (entry.kind == "skill") {
+                when {
+                    preview != null -> Column {
+                        Txt(
+                            if (preview!!.truncated) "SKILL.md (first 200 KB)" else "SKILL.md",
+                            size = 13.sp, color = c.textDim, weight = FontWeight.Medium,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Box(
+                            Modifier.fillMaxWidth().heightIn(max = 280.dp).clip(Oc.round(14.dp))
+                                .background(c.bg).border(1.dp, c.border, Oc.round(14.dp))
+                                .verticalScroll(rememberScrollState()).padding(12.dp),
+                        ) {
+                            Txt(preview!!.markdown, size = 12.sp, family = Oc.mono, lineHeight = 17.sp)
+                        }
+                    }
+                    previewError != null -> Txt(previewError!!, size = 13.sp, color = c.danger, lineHeight = 18.sp)
+                    else -> SmallButton(
+                        if (previewBusy) "Reading…" else "Read SKILL.md",
+                        onClick = {
+                            if (previewBusy) return@SmallButton
+                            previewBusy = true
+                            previewError = null
+                            scope.launch {
+                                runCatching { Extensions.preview(entry.source) }
+                                    .onSuccess { preview = it }
+                                    .onFailure { previewError = it.message ?: "Could not read it" }
+                                previewBusy = false
+                            }
+                        },
+                    )
+                }
+            }
             Pill("Add ${entry.kind.uppercase()}", onAdd, Modifier.fillMaxWidth())
         }
     }

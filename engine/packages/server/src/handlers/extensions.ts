@@ -1,4 +1,5 @@
 import { ExtensionCatalog } from "@opencode/core/extensions/catalog"
+import { ExtensionPreview } from "@opencode/core/extensions/preview"
 import { ExtensionRegistry } from "@opencode/core/extensions/registry"
 import { ExtensionService } from "@opencode/core/extensions/service"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
@@ -168,6 +169,15 @@ export const ExtensionsHandler = HttpApiBuilder.group(Api, "server.extensions", 
             }),
             ...(page.next ? { next: page.next } : {}),
           }
+        }),
+      )
+      .handle(
+        "extensions.skill",
+        Effect.fnUntraced(function* (ctx) {
+          const result = yield* ExtensionPreview.read(ctx.query.source)
+          if ("reason" in result)
+            return yield* new InvalidRequestError({ message: result.reason })
+          return { markdown: result.markdown, url: result.url, truncated: result.truncated }
         }),
       )
       .handle(

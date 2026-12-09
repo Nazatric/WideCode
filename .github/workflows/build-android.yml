@@ -122,7 +122,10 @@ jobs:
           if gradle --no-daemon --console=plain :app:testDebugUnitTest --stacktrace 2>&1 | tee "$log"; then
             exit 0
           fi
-          python3 "$GITHUB_WORKSPACE/.github/scripts/annotate.py" "$log" kotlin
+          python3 "$GITHUB_WORKSPACE/.github/scripts/annotate.py" "$log" kotlin || true
+          # The reports are the only place a failing assertion's message exists, and artifacts are not downloadable
+          # from every sandbox: post them as annotations before the job dies.
+          python3 "$GITHUB_WORKSPACE/.github/scripts/junit.py" app/build/test-results/testDebugUnitTest || true
           grep -aE 'FAILED|tests completed' "$log" | head -20
           exit 1
       - name: upload test report

@@ -12,8 +12,10 @@ package app.ocmobile.data
  * vault, the session keeps its history, and the very next turn can go back to the account — which is what "without
  * logout" and "memory intact" mean in practice: [handoff] only returns the sentence the chat shows, and
  * [Lane.Account] is never selected *because* a guest lane failed.
+ *
+ * (Named `Fallback` rather than `Profiles`: saved setups already own that name in `AgentSettings`.)
  */
-object Profiles {
+object Fallback {
     /** Which allowance a model spends. */
     enum class Lane(val label: String) {
         /** The signed-in key: a subscription or a metered provider. */

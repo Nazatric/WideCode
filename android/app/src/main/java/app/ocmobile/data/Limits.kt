@@ -19,7 +19,7 @@ object Limits {
     /**
      * Another free model to go on with, never the current one; [avoid] skips a provider whose allowance is gone.
      *
-     * The order is [Profiles]': a model of the same lane first (a subscription's other models often have their own
+     * The order is [Fallback]': a model of the same lane first (a subscription's other models often have their own
      * allowance), then the guest lanes — the gateway's free tier, OpenRouter's free models, Gemini's free tier — and
      * never back to a paid model of the account that just ran out.
      */
@@ -29,19 +29,19 @@ object Limits {
             .flatMap { pr -> pr.models.values.map { Triple(pr.id, it.id, it.name.ifBlank { it.id }) } }
         val lane = { pid: String, mid: String ->
             val cost = Team.cost("$pid/$mid")
-            Profiles.lane(pid, mid, free = cost == "free", subscription = cost.startsWith("subscription"))
+            Fallback.lane(pid, mid, free = cost == "free", subscription = cost.startsWith("subscription"))
         }
-        val all = Profiles.routes(models, lane)
+        val all = Fallback.routes(models, lane)
         val current = all.firstOrNull { it.provider == p.providerId && it.model == p.modelId }
-        val picked = Profiles.next(all.filter { it.lane != Profiles.Lane.Account }, current, avoid?.let { setOf(it) } ?: emptySet())
+        val picked = Fallback.next(all.filter { it.lane != Fallback.Lane.Account }, current, avoid?.let { setOf(it) } ?: emptySet())
         return picked?.let { Triple(it.provider, it.model, it.label) }
     }
 
     /** The lane the selected model belongs to. */
-    fun currentLane(): Profiles.Lane {
+    fun currentLane(): Fallback.Lane {
         val p = Graph.prefs
         val cost = Team.cost("${p.providerId}/${p.modelId}")
-        return Profiles.lane(p.providerId, p.modelId, free = cost == "free", subscription = cost.startsWith("subscription"))
+        return Fallback.lane(p.providerId, p.modelId, free = cost == "free", subscription = cost.startsWith("subscription"))
     }
 
     /** After a reply: if a counted window is 85% spent, say it once for that window. */

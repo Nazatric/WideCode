@@ -57,9 +57,21 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            /**
+             * R8 is **off** by default.
+             *
+             * The signed release APK that shipped from CI on 2026-12-09 was 4.8 MB against the debug build's 19.3 MB,
+             * and it closed the moment it was opened on a phone: full-mode R8 with a ten-line rules file had removed
+             * something the launch path needs, and there is no device in CI to catch that. An APK that starts is worth
+             * more than 14 MB, so shrinking stays off until someone can verify a minified build on a real phone and
+             * then pass `-Pwidecode.minify=true` deliberately. The rules in `proguard-rules.pro` are written for that
+             * day; they are simply not enabled by default.
+             */
+            val minify = (findProperty("widecode.minify") as String?) == "true"
+            isMinifyEnabled = minify
+            isShrinkResources = minify
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            isDebuggable = false
             // A real key when CI provides one; the debug key otherwise, so a fork's APK still installs.
             signingConfig = if (signingReady) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }

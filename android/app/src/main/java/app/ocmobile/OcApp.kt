@@ -77,6 +77,7 @@ object Graph {
 
     fun init(a: Application) {
         app = a
+        BugReport.beginLaunch(a)
         BugReport.recordCrashes(a)
         prefs = Prefs(a)
         I18n.lang = prefs.language

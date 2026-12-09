@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -67,6 +70,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import app.ocmobile.Graph
 import app.ocmobile.runtime.RuntimeState
+import app.ocmobile.ui.components.OcDialog
+import app.ocmobile.ui.components.SmallButton
 import app.ocmobile.ui.components.Spinner
 import app.ocmobile.ui.components.Ico
 import app.ocmobile.ui.components.Txt
@@ -133,6 +138,7 @@ fun OcRoot() {
             app.ocmobile.ui.screens.Onboarding()
         }
         app.ocmobile.ui.components.IntroHost()
+        StartupCrashHost()
         ToastHost()
         UndoHost()
         ReplyBanner()
@@ -537,6 +543,54 @@ private fun UndoHost() {
 }
 
 @Composable
+/**
+ * The app closed on launch last time. Without this the phone shows a homescreen and nothing else: no cause, no file to
+ * send, no way to tell a broken build from a phone that ran out of memory. The trace is on screen, can be copied, and
+ * goes into a bug report with one tap.
+ */
+@Composable
+private fun StartupCrashHost() {
+    val c = Oc.c
+    val trace by app.ocmobile.data.BugReport.startupCrash.collectAsState()
+    val text = trace ?: return
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    OcDialog(
+        "WideCode closed on launch",
+        onDismiss = { app.ocmobile.data.BugReport.dismissStartupCrash() },
+        confirmText = "Report",
+        dismissText = "Dismiss",
+        onConfirm = {
+            app.ocmobile.data.BugReport.open(ctx, "Crash on launch", "The app closed a second after opening.\n\n" + text, withLog = true)
+            app.ocmobile.data.BugReport.dismissStartupCrash()
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Txt(
+                "The last start ended before the app was usable. The trace below is what Android reported; it is kept " +
+                    "on the phone so nothing is lost when you close this.",
+                size = 14.sp, color = c.textDim, lineHeight = 20.sp,
+            )
+            Box(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                Txt(
+                    text,
+                    size = 12.sp,
+                    color = c.text,
+                    family = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    lineHeight = 16.sp,
+                    raw = true,
+                )
+            }
+            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallButton("Copy") {
+                    val clip = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clip.setPrimaryClip(android.content.ClipData.newPlainText("WideCode crash", text))
+                    Graph.chats.toasts.tryEmit("Crash details copied")
+                }
+            }
+        }
+    }
+}
+
 private fun ToastHost() {
     val c = Oc.c
     var msg by remember { mutableStateOf<String?>(null) }

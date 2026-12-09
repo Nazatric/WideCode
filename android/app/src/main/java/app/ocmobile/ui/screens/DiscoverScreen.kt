@@ -120,6 +120,8 @@ fun DiscoverScreen(nav: Nav) {
     var registry by remember { mutableStateOf<List<RegistryServer>?>(null) }
     var cursor by remember { mutableStateOf<String?>(null) }
     var registryBusy by remember { mutableStateOf(false) }
+    var skillHits by remember { mutableStateOf<List<app.ocmobile.data.SkillSearch.Found>?>(null) }
+    var skillBusy by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { Extensions.refresh() }
     // An install is a long minute of apt and npm on a slow phone: while one is running, keep its step line live. The
@@ -150,6 +152,17 @@ fun DiscoverScreen(nav: Nav) {
         Graph.chats.toasts.tryEmit(
             if (record.pending) "${record.name} is waiting for your Allow" else "${record.name}: ${record.state}",
         )
+    }
+
+    fun searchSkills(q: String) {
+        if (skillBusy) return
+        skillBusy = true
+        scope.launch {
+            runCatching { app.ocmobile.data.SkillSearch.find(q) }
+                .onSuccess { skillHits = it }
+                .onFailure { Graph.chats.toasts.tryEmit(it.message ?: "skills.sh did not answer") }
+            skillBusy = false
+        }
     }
 
     fun searchRegistry(q: String) {
@@ -306,6 +319,37 @@ fun DiscoverScreen(nav: Nav) {
                         installed = mine != null || state == "installed",
                         onOpen = { detail = entry },
                         onAdd = { ask(entry.source, entry.kind, entry.name) },
+                    )
+                }
+            }
+
+            SectionLabel("skills.sh")
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Txt(
+                    "Search the public skills index by keyword. What it returns is a name, a repository and an install " +
+                        "count; installing goes through the same Allow card as everything else.",
+                    size = 14.sp, color = c.textDim, lineHeight = 20.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton(
+                        if (skillHits == null) "Search skills" else "Search again",
+                        onClick = { searchSkills(query) },
+                    )
+                }
+                skillHits?.forEach { hit ->
+                    ExtensionCard(
+                        icon = Ic.Scroll,
+                        title = hit.name,
+                        sub = hit.source + " · " + app.ocmobile.data.SkillSearch.installs(hit.installs),
+                        badge = null,
+                        tone = c.accent,
+                    ) { ask(hit.source, "skill", hit.name) }
+                }
+                if (skillHits != null && skillHits!!.isEmpty()) {
+                    Txt(
+                        if (query.trim().length < 2) "Type at least two letters to search the index."
+                        else "The index answered with nothing for that search.",
+                        size = 14.sp, color = c.textDim,
                     )
                 }
             }

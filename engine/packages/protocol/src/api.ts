@@ -32,6 +32,7 @@ import { FlagGroup } from "./groups/flag.js"
 import { makeMcpGroup } from "./groups/mcp.js"
 import { CredentialGroup } from "./groups/credential.js"
 import { RecoveryGroup } from "./groups/recovery.js"
+import { ExtensionsGroup } from "./groups/extensions.js"
 import { ProjectGroup } from "./groups/project.js"
 import { WorktreeGroup } from "./groups/worktree.js"
 import { VcsGroup } from "./groups/vcs.js"
@@ -106,6 +107,7 @@ type ApiGroups<
   | typeof ExperimentalGroup
   | typeof CredentialGroup
   | typeof RecoveryGroup
+  | typeof ExtensionsGroup
   | typeof ProjectGroup
   | LocationGroups<LocationId>
   | LocationGroup<LocationId, LocationService>
@@ -183,6 +185,7 @@ const makeApiFromGroup = <
     .add(makeMcpGroup(locationMiddleware))
     .add(CredentialGroup)
     .add(RecoveryGroup)
+    .add(ExtensionsGroup)
     .add(ProjectGroup)
     .add(makeFormGroup(locationMiddleware))
     .add(makePermissionGroup(locationMiddleware, sessionLocationMiddleware))

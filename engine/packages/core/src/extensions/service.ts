@@ -60,15 +60,15 @@ export interface Request {
 }
 
 /** The work an approved install does. A fake in tests; `Mcp.Service` plus PRoot on the phone. */
-export interface HandlerShape {
+export interface HandlerShape<R = any> {
   readonly install: (
-    plan: InstallPlan,
+    plan: InstallPlan & { readonly source: Source },
     progress: (label: string, output?: string) => Effect.Effect<void>,
-  ) => Effect.Effect<void, Error>
-  readonly remove: (kind: Kind, name: string) => Effect.Effect<void, Error>
+  ) => Effect.Effect<void, Error, R>
+  readonly remove: (kind: Kind, name: string) => Effect.Effect<void, Error, R>
 }
 
-export class Handler extends Context.Service<Handler, HandlerShape>()("@opencode/Extensions/Handler") {}
+export class Handler extends Context.Service<Handler, HandlerShape<any>>()("@opencode/Extensions/Handler") {}
 
 export interface Interface {
   readonly list: () => Effect.Effect<ReadonlyArray<Extension>>
@@ -76,9 +76,9 @@ export interface Interface {
   /** Plans the request and parks it as `pending`; nothing runs until `approve`. */
   readonly request: (input: Request) => Effect.Effect<Extension, InvalidSource>
   /** Runs an approved install. A failed dependency leaves the record `failed` with the reason. */
-  readonly approve: (id: string) => Effect.Effect<Extension, NotFound | Unavailable | Error>
+  readonly approve: (id: string) => Effect.Effect<Extension, NotFound | Unavailable | Error, any>
   readonly deny: (id: string) => Effect.Effect<Extension, NotFound>
-  readonly remove: (id: string) => Effect.Effect<void, NotFound | Unavailable | Error>
+  readonly remove: (id: string) => Effect.Effect<void, NotFound | Unavailable | Error, any>
   /** Registers an MCP that is already in `opencode.json`, so the list shows catalog entries it did not install. */
   readonly adopt: (name: string, config: Mcp.ServerConfig, source: string) => Effect.Effect<void>
   /** The plan an install would run, for the confirm sheet. */
@@ -86,7 +86,8 @@ export interface Interface {
 }
 
 export interface Options {
-  readonly handler?: HandlerShape
+  /** The R is the handler's own: the on-device one needs the MCP service, a test's needs nothing. */
+  readonly handler?: HandlerShape<any>
 }
 
 /** A URL or a package is an MCP; a repository with a skill name is that skill. */

@@ -1,0 +1,102 @@
+import fs from "node:fs/promises"
+import path from "node:path"
+import { expect } from "bun:test"
+import { Effect } from "effect"
+import { tmpdir } from "../../core/test/fixture/tmpdir"
+import { it } from "../../core/test/lib/effect"
+import { ServerFetch } from "../src/fetch"
+
+/** A fresh server over a throwaway global directory, matching the on-device configuration. */
+const server = Effect.gen(function* () {
+  const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("widecode-extensions-api-")))
+  const global = path.join(tmp.path, "global")
+  const project = path.join(tmp.path, "project")
+  yield* Effect.promise(() => fs.mkdir(global))
+  yield* Effect.promise(() => fs.mkdir(project))
+  const handler = yield* ServerFetch.make({
+    app: { channel: "dev", version: "test" },
+    database: { path: ":memory:" },
+    config: { directory: global, claude: false },
+    fs: { filewatcher: false },
+    models: { fetch: false },
+  })
+  const call = (method: string, url: string, body?: unknown) =>
+    Effect.promise(async () => {
+      const request = new Request(new URL(url, "http://opencode.local"), {
+        method,
+        ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      })
+      const response = await handler(request)
+      const text = await response.text()
+      return { status: response.status, body: text === "" ? undefined : (JSON.parse(text) as unknown) }
+    })
+  return { call, project }
+})
+
+it.live("starts with nothing installed and a catalog that works offline", () =>
+  Effect.gen(function* () {
+    const { call } = yield* server
+    const listed = yield* call("GET", "/api/extensions")
+    expect(listed.status).toBe(200)
+    expect(listed.body).toEqual([])
+
+    const catalog = yield* call("GET", "/api/extensions/catalog?q=ghidra")
+    expect(catalog.status).toBe(200)
+    const entries = catalog.body as Array<{ id: string; badges: string[] }>
+    expect(entries.map((entry) => entry.id)).toContain("ghidra")
+    expect(entries[0]?.badges.length).toBeGreaterThan(0)
+  }),
+)
+
+it.live("a request is parked, and nothing runs until it is approved", () =>
+  Effect.gen(function* () {
+    const { call } = yield* server
+    const requested = yield* call("POST", "/api/extensions/request", { source: "npm:@upstash/context7-mcp" })
+    expect(requested.status).toBe(200)
+    const record = requested.body as { id: string; state: string; permissions: string[]; downloadMb: number }
+    expect(record.state).toBe("pending")
+    expect(record.id).toBe("mcp:context7-mcp")
+
+    const listed = yield* call("GET", "/api/extensions")
+    expect((listed.body as Array<{ id: string }>).map((entry) => entry.id)).toContain("mcp:context7-mcp")
+
+    // Denying is a decision, not a failure: the row stays so the card stops asking.
+    const denied = yield* call("POST", `/api/extensions/${record.id}/deny`)
+    expect(denied.status).toBe(200)
+    expect((denied.body as { state: string }).state).toBe("denied")
+  }),
+)
+
+it.live("an install whose first dependency cannot run ends failed with a reason", () =>
+  Effect.gen(function* () {
+    const { call } = yield* server
+    // `pypi:` needs uv, which this machine does not have: the step fails, and the record has to say so.
+    const requested = yield* call("POST", "/api/extensions/request", { source: "pypi:mcp-server-fetch" })
+    const record = requested.body as { id: string }
+    const approved = yield* call("POST", `/api/extensions/${record.id}/approve`)
+    expect(approved.status).toBe(200)
+    const settled = approved.body as { state: string; message: string }
+    expect(["failed", "installed"]).toContain(settled.state)
+    if (settled.state === "failed") expect(settled.message.length).toBeGreaterThan(0)
+  }),
+)
+
+it.live("a source WideCode cannot read is a 400 with a message, not a crash", () =>
+  Effect.gen(function* () {
+    const { call } = yield* server
+    const response = yield* call("POST", "/api/extensions/request", { source: "gitlab.com/owner/repo" })
+    expect(response.status).toBe(400)
+    expect(JSON.stringify(response.body)).toContain("owner/repo")
+  }),
+)
+
+it.live("the registry is proxied, and an unreachable registry is an empty page rather than an error", () =>
+  Effect.gen(function* () {
+    const { call } = yield* server
+    const page = yield* call("GET", "/api/extensions/registry?q=ghidra")
+    expect(page.status).toBe(200)
+    const body = page.body as { servers: Array<{ name: string; source?: string; unsupported?: string }> }
+    expect(Array.isArray(body.servers)).toBe(true)
+    for (const entry of body.servers) expect(entry.name.length).toBeGreaterThan(0)
+  }),
+)

@@ -53,6 +53,11 @@ export interface InstallPlan {
   readonly config?: Mcp.ServerConfig
   /** MCP only: the checkout that has to resolve its own entry point. */
   readonly repository?: RepositoryCommand
+  /** Skill only: where the files go, and who sees them. */
+  readonly directory?: string
+  readonly scope?: SkillScope
+  /** Plugin only: the entry `opencode.json` lists. */
+  readonly entry?: string
   readonly requirements: ReadonlyArray<Requirement>
   readonly steps: ReadonlyArray<Step>
   readonly permissions: ReadonlyArray<AndroidPermission>

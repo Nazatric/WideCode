@@ -254,7 +254,7 @@ export function byId(id: string): Entry | undefined {
 }
 
 export interface Filter {
-  readonly kind?: "mcp" | "skill"
+  readonly kind?: "mcp" | "skill" | "plugin"
   readonly category?: Entry["category"]
   readonly query?: string
 }

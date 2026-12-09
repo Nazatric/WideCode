@@ -249,6 +249,25 @@ jobs:
             echo "::error::the release APK is debuggable, so on-device crashes cannot be trusted to match a real install"
             exit 1
           fi
+      # The app does not contain the engine: on first setup it downloads `releases/latest/download/widecode-engine-
+      # linux-arm64` and its `.sha256`. A repository with no published release therefore produces an APK that installs
+      # Ubuntu and then stops with "nothing has been published", which is exactly what the first real install did. This
+      # cannot be a gate — branches are built before they are released — so it says where things stand.
+      - name: what the app will download on first setup
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          base="https://github.com/${{ github.repository }}/releases/latest/download"
+          for asset in widecode-engine-linux-arm64 widecode-engine-linux-arm64.sha256; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -L --connect-timeout 10 -m 30 "$base/$asset" || echo 000)
+            echo "$asset -> $code"
+            if [ "$code" = "200" ]; then
+              echo "::notice title=engine release::the app can install its engine: $asset is published"
+            else
+              echo "::warning title=engine release::no $asset from the latest release ($code), so setup on a phone stops at \"nothing has been published to install yet\""
+            fi
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: widecode-release-apk

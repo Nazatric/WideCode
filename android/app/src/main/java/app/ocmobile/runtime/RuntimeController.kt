@@ -65,6 +65,10 @@ class RuntimeController(
         installing = true
         try {
             step("Preparing", null)
+            // The engine is what setup exists for, and a build with nothing published for it cannot get one however
+            // much of Ubuntu is unpacked first. Asking for its checksum costs one request and fails in seconds.
+            // An engine already on disk is not asked about: resuming an install offline must keep working.
+            val digest = if (prefs.engineLocalPath.isBlank() && !paths.engineBin.exists()) fetchDigest() else null
             paths.libDir.mkdirs()
             File(paths.nativeDir, "libtalloc.so").copyTo(File(paths.libDir, "libtalloc.so.2"), overwrite = true)
 
@@ -83,7 +87,7 @@ class RuntimeController(
             }
 
             Vault.restore()
-            installEngine()
+            installEngine(digest)
 
             prefs.runtimeReady = true
             state.value = RuntimeState.Stopped
@@ -102,7 +106,7 @@ class RuntimeController(
      * asset with its published SHA-256. The digest is fetched first and checked by [Downloader]; a binary that does not
      * match is deleted rather than executed.
      */
-    private suspend fun installEngine() {
+    private suspend fun installEngine(digest: String?) {
         val override = prefs.engineLocalPath
         val destination = paths.engineBin
         destination.parentFile?.mkdirs()
@@ -116,23 +120,26 @@ class RuntimeController(
             logLine("engine: installed from $override")
             return
         }
-        val digest = fetchDigest()
+        val expected = digest ?: fetchDigest()
         step("Downloading the WideCode engine", 0f)
-        Downloader.fetch(ENGINE_URL, destination, digest) { done, total -> step("Downloading the WideCode engine", frac(done, total), mb(done, total)) }
-        if (!EngineIntegrity.verify(destination, digest)) {
+        Downloader.fetch(ENGINE_URL, destination, expected) { done, total -> step("Downloading the WideCode engine", frac(done, total), mb(done, total)) }
+        if (!EngineIntegrity.verify(destination, expected)) {
             destination.delete()
             error("The engine download did not match its SHA-256 digest and was discarded")
         }
         if (!destination.setExecutable(true, false)) error("Could not make the engine executable")
         prefs.opencodeVersion = ENGINE_VERSION
-        logLine("engine: $ENGINE_VERSION, sha256 ${digest.take(12)}…")
+        logLine("engine: $ENGINE_VERSION, sha256 ${expected.take(12)}…")
     }
 
     /** The published checksum of the release asset. A 404 here is a build that was never published. */
     private suspend fun fetchDigest(): String = withContext(Dispatchers.IO) {
         val request = okhttp3.Request.Builder().url(ENGINE_SHA_URL).build()
         api.http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("Could not read the engine checksum (${response.code})")
+            if (!response.isSuccessful) {
+                logLine("engine: checksum lookup answered ${response.code} at $ENGINE_SHA_URL")
+                error(EngineMessage.forStatus(response.code) ?: "Could not read the engine checksum (${response.code}) from $ENGINE_SHA_URL")
+            }
             val text = response.body.string().trim()
             val hex = EngineIntegrity.normalizeHex(text.split('\n').firstOrNull() ?: "")
             if (hex.length != 64) error("The engine checksum at $ENGINE_SHA_URL is not a SHA-256")

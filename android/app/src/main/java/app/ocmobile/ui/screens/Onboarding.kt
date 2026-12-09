@@ -344,13 +344,17 @@ private fun Access(icon: ImageVector, title: String, sub: String, granted: Boole
 private fun AccountStep(rt: RuntimeState, chosen: String?, onPick: (String) -> Unit) {
     val c = Oc.c
     val ready = rt is RuntimeState.Running
+    val stopped = rt is RuntimeState.InstallFailed
+    // A choice already made is not a choice to make again: the moment setup succeeds, it carries on by itself. That is
+    // what "Waiting for setup…" promised, and before this it meant tapping the same row a second time.
+    LaunchedEffect(chosen, ready) { if (chosen != null && ready) onPick(chosen) }
     Scroll {
         StepTitle("Connect an account", "Free models work without one. Sign in to unlock more — keys stay on this phone.")
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            AccountOption("free", chosen, ready, Ic.Sparkle, "Start free", "No account — free models right away", primary = true, onPick = onPick)
-            AccountOption("github", chosen, ready, Ic.GitHub, "Continue with GitHub", "Copilot's free models", onPick = onPick)
-            AccountOption("google", chosen, ready, Ic.Globe, "Continue with Google", "Gemini's free tier", onPick = onPick)
-            AccountOption("opencode", chosen, ready, Ic.Key, "OpenCode account", "Zen and Go plans", onPick = onPick)
+            AccountOption("free", chosen, ready, stopped, Ic.Sparkle, "Start free", "No account — free models right away", primary = true, onPick = onPick)
+            AccountOption("github", chosen, ready, stopped, Ic.GitHub, "Continue with GitHub", "Copilot's free models", onPick = onPick)
+            AccountOption("google", chosen, ready, stopped, Ic.Globe, "Continue with Google", "Gemini's free tier", onPick = onPick)
+            AccountOption("opencode", chosen, ready, stopped, Ic.Key, "OpenCode account", "Zen and Go plans", onPick = onPick)
         }
         if (rt is RuntimeState.InstallFailed) {
             Txt(rt.message, Modifier.padding(horizontal = 24.dp, vertical = 16.dp), size = 14.sp, color = c.danger, lineHeight = 20.sp)
@@ -364,9 +368,11 @@ private fun AccountStep(rt: RuntimeState, chosen: String?, onPick: (String) -> U
 }
 
 @Composable
-private fun AccountOption(id: String, chosen: String?, ready: Boolean, icon: ImageVector, title: String, sub: String, primary: Boolean = false, onPick: (String) -> Unit) {
+private fun AccountOption(id: String, chosen: String?, ready: Boolean, stopped: Boolean, icon: ImageVector, title: String, sub: String, primary: Boolean = false, onPick: (String) -> Unit) {
     val c = Oc.c
-    val waiting = chosen == id && !ready
+    // A spinner is a promise that something is happening. Once setup has stopped, nothing is.
+    val waiting = chosen == id && !ready && !stopped
+    val failed = chosen == id && stopped
     val fg = if (primary) c.bg else c.text
     Row(
         Modifier.fillMaxWidth().height(68.dp).clip(Oc.pill)
@@ -378,7 +384,15 @@ private fun AccountOption(id: String, chosen: String?, ready: Boolean, icon: Ima
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Txt(title, size = 17.sp, color = fg, weight = FontWeight.Medium)
-            Txt(if (waiting) "Waiting for setup…" else sub, size = 13.sp, color = if (primary) c.bg.copy(alpha = 0.7f) else c.textDim)
+            Txt(
+                when {
+                    waiting -> "Waiting for setup…"
+                    failed -> "Setup stopped — retry below"
+                    else -> sub
+                },
+                size = 13.sp,
+                color = if (primary) c.bg.copy(alpha = 0.7f) else c.textDim,
+            )
         }
         if (waiting) app.ocmobile.ui.components.Spinner(18.dp, color = fg, stroke = 2.dp)
     }

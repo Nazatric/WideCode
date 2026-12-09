@@ -343,8 +343,9 @@ them were real product bugs rather than CI noise — a schema validation throw i
 4. **Source package rename.** `namespace`/Kotlin packages stay `app.ocmobile` so 33k lines compile untouched;
    `applicationId` is `com.widecode.android`. A mechanical move to `com.widecode.android` (with `R` imports) is safe
    once there is a slow CI job to verify it.
-5. **Signing.** The release build still uses the debug key. Add a keystore secret and wire
-   `signingConfigs.release`, then tag `v1.0.0`.
+5. ~~**Signing.**~~ Done: the four keystore secrets are in Actions, `signingConfigs.release` reads them, and the
+   `verify the signature` step fails the build if a supplied keystore still produces a debug certificate. `v1.0.0` is
+   signed with that key and published.
 6. **Instrumented tests.** The JVM tests cover folding, digests, crash-loop backoff, and auth encoding. The PRoot
    install path, `ServerService`, and the network monitor need `androidTest` on a device.
 
@@ -382,6 +383,36 @@ hours (`prefs.updateLookedAt`), `Updater.autoCheck` the APK at most every twelve
 off the main thread and neither while a remote server is in use. One line on Home says what is available; a dismissal is
 remembered for that exact version only. Verified end to end rather than rewritten: `OcApp` calls `Updates.lookOnLaunch`,
 `HomeScreen` renders `UpdateBanner`.
+
+## 1.0.0: the release that makes setup possible at all (2026-12-10)
+
+The app does not contain its engine. CI builds it, attaches it to a GitHub release, and first setup downloads
+`releases/latest/download/widecode-engine-linux-arm64` with `.sha256` beside it. The repository had **no release and no
+tag**, so that URL was a 404 in every build that was ever installed, and setup did exactly what the code said: unpacked
+40 MB of Ubuntu, asked for the checksum, and stopped with `Could not read the engine checksum (404)`. Everything else
+about the install had never run even once.
+
+What changed:
+
+- **`v1.0.0` is published** ([release](https://github.com/Nazatric/WideCode/releases/tag/v1.0.0), run
+  [`48385604307`](https://github.com/Nazatric/WideCode/actions/runs/48385604307), all three jobs green). Assets:
+  `widecode-engine-linux-arm64` 241,159,160 B, its `.sha256`, and `widecode-v1.0.0.apk` 14,198,429 B. Signed with the
+  keystore from Actions, not the debug key. Notes live in `docs/releases/v1.0.0.md`, which the publish step uses when
+  the file exists.
+- **The message now describes the build, not the status code.** `EngineMessage.forStatus` turns 404 into "nothing has
+  been published to install yet", and 401/403/429/5xx into "try again in a few minutes". The URL stays in the log.
+- **Setup fails in seconds, not after 40 MB.** The checksum lookup moved ahead of the Ubuntu download, and is skipped
+  entirely when the engine is already on disk, so resuming an install offline still works.
+- **The account step stopped lying.** "Waiting for setup…" plus a spinner stayed on screen while the same screen said
+  "Setup stopped"; now a stopped setup says "Setup stopped — retry below" with no spinner, and a choice already made
+  continues by itself when setup succeeds instead of needing a second tap.
+- **CI reports it.** A `what the app will download on first setup` step HEADs both release assets and prints a notice
+  or a warning; on every run before the tag it read `no widecode-engine-linux-arm64 from the latest release (404)`.
+
+Two things to know. The 241 MB engine download is the single largest thing setup does — it is the price of a
+self-contained agent, and `bun build --compile` is where the size comes from. And anyone holding a CI APK from before
+the tag cannot install `v1.0.0` over it, because CI-signed and keystore-signed APKs have different certificates; the
+release notes say to uninstall first.
 
 ## Operational notes
 

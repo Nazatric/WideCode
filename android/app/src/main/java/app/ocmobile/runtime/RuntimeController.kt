@@ -6,6 +6,7 @@ import android.app.Application
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import app.ocmobile.api.OpenCodeApi
+import app.ocmobile.widecode.runtime.EngineIntegrity
 import app.ocmobile.data.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -19,8 +20,12 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * Owns the local server: installs the Ubuntu rootfs and OpenCode, runs
- * `opencode serve` inside proot and keeps the process alive.
+ * Owns the local server: installs the Ubuntu rootfs and WideCode's engine, runs `widecode-engine serve` inside proot
+ * and keeps the process alive.
+ *
+ * The binary is ours, not upstream OpenCode's. The client speaks v2 (`/api/...`) and only this engine serves it, so a
+ * download of `opencode-linux-arm64.tar.gz` here would boot a server the app cannot talk to — which is exactly what
+ * used to happen.
  */
 class RuntimeController(
     private val app: Application,
@@ -31,11 +36,14 @@ class RuntimeController(
     companion object {
         const val ROOTFS_URL = "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-arm64.tar.gz"
         const val ROOTFS_SHA = "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"
-        // Pin a tested version: the client is written against its API.
-        const val OC_VERSION = "1.19.4"
-        const val OC_SHA = "8568230ccd847dc93e95b9f6894379077d3e014a16b48040743573e77c23e85f"
-        const val OC_BIN = "/usr/local/bin/opencode"
-        fun ocUrl(v: String) = "https://github.com/anomalyco/opencode/releases/download/v$v/opencode-linux-arm64.tar.gz"
+        /** Reported by Settings and the updater's bookkeeping; the engine version, not upstream OpenCode's. */
+        const val OC_VERSION = ENGINE_VERSION
+        /** The engine this app is built against. Bumped together with the client, never independently. */
+        const val ENGINE_VERSION = "2.0.0-widecode"
+        const val ENGINE_BIN = "/usr/local/bin/widecode-engine"
+        /** The release asset the engine job publishes; the digest sits next to it as `<name>.sha256`. */
+        const val ENGINE_URL = "https://github.com/Nazatric/WideCode/releases/latest/download/widecode-engine-linux-arm64"
+        const val ENGINE_SHA_URL = "$ENGINE_URL.sha256"
     }
 
     val state = MutableStateFlow<RuntimeState>(
@@ -73,8 +81,7 @@ class RuntimeController(
             }
 
             Vault.restore()
-            installOpencode(OC_VERSION, OC_URL_OR(OC_VERSION), if (OC_VERSION == "1.19.4") OC_SHA else null)
-            smokeTest()
+            installEngine()
 
             prefs.runtimeReady = true
             state.value = RuntimeState.Stopped
@@ -86,45 +93,49 @@ class RuntimeController(
         }
     }
 
-    private fun OC_URL_OR(v: String) = ocUrl(v)
-
-    private fun installOpencode(version: String, url: String, sha: String?) {
-        val tgz = File(paths.downloads, "opencode-$version.tar.gz")
-        step("Downloading OpenCode $version", 0f)
-        Downloader.fetch(url, tgz, sha) { d, t -> step("Downloading OpenCode $version", frac(d, t), mb(d, t)) }
-        step("Installing OpenCode", 0f)
-        val tmp = File(paths.downloads, "oc-extract")
-        tmp.deleteRecursively()
-        TarExtractor.extract(tgz, tmp) { d, t -> step("Installing OpenCode", frac(d, t)) }
-        val bin = tmp.walkTopDown().firstOrNull { it.isFile && it.name == "opencode" } ?: error("No opencode binary in the archive")
-        paths.opencodeBin.parentFile?.mkdirs()
-        paths.opencodeBin.delete()
-        bin.copyTo(paths.opencodeBin, overwrite = true)
-        paths.opencodeBin.setExecutable(true, false)
-        tmp.deleteRecursively()
-        tgz.delete()
-        prefs.opencodeVersion = version
+    /**
+     * Puts the engine where the rootfs can run it.
+     *
+     * Two sources: a file the user pointed at (a build from their own machine, for testing CI artifacts), or the release
+     * asset with its published SHA-256. The digest is fetched first and checked by [Downloader]; a binary that does not
+     * match is deleted rather than executed.
+     */
+    private suspend fun installEngine() {
+        val override = prefs.engineLocalPath
+        val destination = paths.engineBin
+        destination.parentFile?.mkdirs()
+        if (override.isNotBlank()) {
+            val source = File(override)
+            if (!source.isFile) error("There is no engine at $override")
+            step("Installing the engine", 0f)
+            source.copyTo(destination, overwrite = true)
+            if (!destination.setExecutable(true, false)) error("Could not make the engine executable")
+            prefs.opencodeVersion = "local build"
+            logLine("engine: installed from $override")
+            return
+        }
+        val digest = fetchDigest()
+        step("Downloading the WideCode engine", 0f)
+        Downloader.fetch(ENGINE_URL, destination, digest) { done, total -> step("Downloading the WideCode engine", frac(done, total), mb(done, total)) }
+        if (!EngineIntegrity.verify(destination, digest)) {
+            destination.delete()
+            error("The engine download did not match its SHA-256 digest and was discarded")
+        }
+        if (!destination.setExecutable(true, false)) error("Could not make the engine executable")
+        prefs.opencodeVersion = ENGINE_VERSION
+        logLine("engine: $ENGINE_VERSION, sha256 ${digest.take(12)}…")
     }
 
-    private suspend fun smokeTest() {
-        step("Checking startup", null)
-        suspend fun once(): Pair<Int, String> {
-            val out = StringBuilder()
-            val code = runGuest(listOf(OC_BIN, "--version"), timeoutSec = 120) { out.appendLine(it) }
-            return code to out.toString()
+    /** The published checksum of the release asset. A 404 here is a build that was never published. */
+    private suspend fun fetchDigest(): String = withContext(Dispatchers.IO) {
+        val request = okhttp3.Request.Builder().url(ENGINE_SHA_URL).build()
+        api.http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("Could not read the engine checksum (${response.code})")
+            val text = response.body.string().trim()
+            val hex = EngineIntegrity.normalizeHex(text.split('\n').firstOrNull() ?: "")
+            if (hex.length != 64) error("The engine checksum at $ENGINE_SHA_URL is not a SHA-256")
+            hex
         }
-        var (code, out) = once()
-        if (code != 0 || !Regex("\\d+\\.\\d+\\.\\d+").containsMatchIn(out)) {
-            logLine("First launch failed (code $code), retrying with PROOT_NO_SECCOMP=1")
-            prefs.noSeccomp = true
-            val second = once()
-            code = second.first; out = second.second
-            if (code != 0 || !Regex("\\d+\\.\\d+\\.\\d+").containsMatchIn(out)) {
-                prefs.noSeccomp = false
-                error("opencode does not start in proot (code $code): ${out.trim().takeLast(400)}")
-            }
-        }
-        logLine("opencode: ${out.trim()}")
     }
 
     private fun configureRootfs() {
@@ -167,9 +178,10 @@ class RuntimeController(
             state.value = RuntimeState.Starting
             runCatching { killStray() }
             val cmd = proot.build(
-                listOf(OC_BIN, "serve", "--hostname", "127.0.0.1", "--port", prefs.serverPort),
+                listOf(ENGINE_BIN, "serve", "--hostname", "127.0.0.1", "--port", prefs.serverPort),
                 cwd = "/root/work",
                 extraEnv = mapOf(
+                    "OPENCODE_PASSWORD" to prefs.serverPassword,
                     "OPENCODE_SERVER_PASSWORD" to prefs.serverPassword,
                     "OPENCODE_DISABLE_AUTOUPDATE" to "true",
                 ),
@@ -220,6 +232,12 @@ class RuntimeController(
             val now = System.currentTimeMillis()
             if (now - windowStart > 120_000) { failures = 0; windowStart = now }
             failures++
+            // Some kernels refuse proot's seccomp filter, and the engine exits before it can answer. One retry without
+            // the filter is far better than a phone that installs and then never starts.
+            if (failures >= 2 && !prefs.noSeccomp) {
+                prefs.noSeccomp = true
+                logLine("The engine exited twice quickly — retrying without proot's seccomp filter")
+            }
             state.value = RuntimeState.Crashed("Server stopped (code $code). Restarting…")
             // don't give up: restart with a growing pause (up to 30 s) until the user stops the server
             delay((1500L * failures).coerceAtMost(30_000))

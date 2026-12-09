@@ -20,6 +20,8 @@ class RuntimePaths(ctx: Context) {
     val downloads = File(base, "dl")
     val exports = File(base, "export")
 
+    /** The engine this app runs. `opencodeBin` remains only for the updater's bookkeeping. */
+    val engineBin = File(rootfs, "usr/local/bin/widecode-engine")
     val opencodeBin = File(rootfs, "usr/local/bin/opencode")
     val globalAgentsMd = File(rootfs, "root/.config/opencode/AGENTS.md")
     val rootfsReady get() = File(rootfs, "etc/os-release").exists() && File(rootfs, ".oc-configured").exists()

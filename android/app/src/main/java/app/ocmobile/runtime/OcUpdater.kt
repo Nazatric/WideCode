@@ -57,8 +57,20 @@ class OcUpdater(private val rt: RuntimeController, private val scope: CoroutineS
         }
     }
 
-    /** One pass: look, fetch, wait for a quiet moment, test, switch. */
+    /**
+     * Nothing to do, on purpose.
+     *
+     * This used to pull a newer upstream OpenCode over the installed binary. The app now runs WideCode's own engine and
+     * speaks v2, which upstream 1.x cannot answer: fetching it would break every chat on the phone. The engine ships
+     * inside the APK, so an engine update arrives as an app update.
+     */
     suspend fun check(manual: Boolean = false) {
+        if (manual) prefs.ocUpdateError = I18n.t("The WideCode engine updates with the app.")
+    }
+
+    /** One pass over upstream releases: kept for reference, never called. */
+    @Suppress("unused")
+    private suspend fun checkUpstream(manual: Boolean = false) {
         if (busy != null || Graph.devices.active() != null || !rt.paths.localSupported || !prefs.runtimeReady) return
         try {
             busy = "Checking for a new OpenCode…"
@@ -95,6 +107,12 @@ class OcUpdater(private val rt: RuntimeController, private val scope: CoroutineS
      * tap that runs [check]; an app that silently replaces its engine while a chat is open is a worse neighbour.
      */
     suspend fun look(): String? {
+        // No upstream build is ever offered: see [check].
+        return null
+    }
+
+    @Suppress("unused")
+    private suspend fun lookUpstream(): String? {
         if (busy != null || Graph.devices.active() != null || !rt.paths.localSupported || !prefs.runtimeReady) return null
         // A build that failed the smoke test is skipped for good: offering it again is asking for the same answer.
         return withContext(Dispatchers.IO) { latest() }?.first?.takeIf { it != current && it != prefs.ocSkip }

@@ -20,7 +20,12 @@ import app.ocmobile.widecode.recovery.RecoveryEvent
 import app.ocmobile.widecode.recovery.RecoveryJson
 import kotlinx.serialization.json.JsonObject
 
-/** One global SSE connection to `/global/event`: events of all projects and sessions. */
+/**
+ * One SSE connection to the engine's `/api/event`, which carries the events of every session.
+ *
+ * The frames are v2 (`{id, type, created, location, data}`); [V2Events] turns them into the events the rest of the app
+ * speaks, so a reconnect replays the reducer's own state reset rather than leaving half a message behind.
+ */
 class EventHub(private val api: OpenCodeApi, private val runtime: RuntimeController) {
     data class Event(val directory: String?, val type: String, val props: JsonObject)
 
@@ -28,6 +33,8 @@ class EventHub(private val api: OpenCodeApi, private val runtime: RuntimeControl
     val connected = MutableStateFlow(false)
     /** Grows on every (re)connect: subscribers must reload their state. */
     val generation = MutableStateFlow(0)
+
+    private val reducer = V2Events()
 
     fun start(scope: CoroutineScope) {
         scope.launch {
@@ -53,7 +60,7 @@ class EventHub(private val api: OpenCodeApi, private val runtime: RuntimeControl
     }
 
     private suspend fun stream(onOpen: () -> Unit) {
-        val call = api.streamHttp.newCall(api.request("/global/event").header("Accept", "text/event-stream").build())
+        val call = api.streamHttp.newCall(api.request("/api/event").header("Accept", "text/event-stream").build())
         val handle = currentCoroutineContext().job.invokeOnCompletion { call.cancel() }
         try {
             call.execute().use { r ->
@@ -61,6 +68,7 @@ class EventHub(private val api: OpenCodeApi, private val runtime: RuntimeControl
                 onOpen()
                 connected.value = true
                 generation.value++
+                reducer.reset()
                 val src = r.body.source()
                 val data = StringBuilder()
                 while (true) {
@@ -77,15 +85,21 @@ class EventHub(private val api: OpenCodeApi, private val runtime: RuntimeControl
 
     private fun dispatch(json: String) {
         val o = runCatching { OcJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return
-        val payload = o.obj("payload") ?: o
-        val type = payload.str("type") ?: return
-        // Recovery events carry their own fields at the top level; fold them into the shared recovery state first so a
-        // banner or a notification survives the chat screen being closed.
+        val type = o.str("type") ?: return
+        val data = o.obj("data") ?: JsonObject(emptyMap())
+        val directory = o.obj("location")?.str("directory")
+        // A recovery event's fields are the payload itself; folding it into the shared state first keeps a banner or a
+        // notification correct even when no chat screen is open.
         if (RecoveryEvent.isRecovery(type) && Graph.isPrefsReady()) {
-            runCatching { RecoveryJson.decodeFromJsonElement(RecoveryEvent.serializer(), payload) }
+            runCatching { RecoveryJson.decodeFromJsonElement(RecoveryEvent.serializer(), data) }
                 .getOrNull()
                 ?.let { Graph.recovery.onEvent(it) }
         }
-        events.tryEmit(Event(o.str("directory"), type, payload.obj("properties") ?: JsonObject(emptyMap())))
+        // Recovery events are also passed through untranslated: the banner reads them, and the reducer only adds the
+        // inline marker when a turn is actually streaming.
+        if (RecoveryEvent.isRecovery(type)) {
+            events.tryEmit(Event(directory, type, data))
+        }
+        reducer.translate(o).forEach { out -> events.tryEmit(Event(directory, out.type, out.props)) }
     }
 }

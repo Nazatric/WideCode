@@ -1,0 +1,25 @@
+{
+  "data": {
+    "cost": 0,
+    "id": "<m>",
+    "location": {
+      "directory": "<m>"
+    },
+    "projectID": "<m>",
+    "subpath": "<m>",
+    "time": {
+      "created": "<ts>",
+      "updated": "<ts>"
+    },
+    "title": "A new chat",
+    "tokens": {
+      "cache": {
+        "read": 0,
+        "write": 0
+      },
+      "input": 0,
+      "output": 0,
+      "reasoning": 0
+    }
+  }
+}

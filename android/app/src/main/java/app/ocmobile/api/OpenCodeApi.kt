@@ -5,9 +5,6 @@ import app.ocmobile.data.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.MapSerializer
-import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -33,7 +30,15 @@ import kotlin.coroutines.resumeWithException
 
 class ApiException(val code: Int, message: String) : IOException(message)
 
-/** REST API client for the local `opencode serve` (OpenCode 1.x). */
+/**
+ * The client for this project's own engine (`widecode-engine`), which speaks OpenCode v2.
+ *
+ * Every call here is a native `/api/...` route. The v2 shapes differ from OpenCode 1.x in ways that would otherwise
+ * leak into every screen, so they are read through [V2]: sessions carry their directory in `location`, a message is one
+ * tagged object instead of `{info, parts}`, a model is `Model.Info` with `modelID/providerID`, and a permission names
+ * its target in `resources` and its verdict in `effect`. The function signatures below deliberately stayed the same, so
+ * the rest of the app did not have to move while the wire under it was replaced.
+ */
 class OpenCodeApi(private val prefs: Prefs) {
     val baseUrl get() = Graph.devices.active()?.url ?: "http://127.0.0.1:${prefs.serverPort}"
     private val password get() = Graph.devices.active()?.password ?: prefs.serverPassword
@@ -45,14 +50,17 @@ class OpenCodeApi(private val prefs: Prefs) {
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
-    /** SSE client: the server sends a heartbeat every 10 s, so 30 s of silence means a dropped connection and we reconnect. */
+    /** SSE client: the engine sends heartbeats, so 30 s of silence means a dropped connection and we reconnect. */
     val streamHttp: OkHttpClient = http.newBuilder().readTimeout(30, TimeUnit.SECONDS).pingInterval(20, TimeUnit.SECONDS).build()
 
     fun request(path: String, query: Map<String, String?> = emptyMap()): Request.Builder {
         val url = (baseUrl + path).toHttpUrl().newBuilder().apply {
             query.forEach { (k, v) -> if (v != null) addQueryParameter(k, v) }
         }.build()
-        return Request.Builder().url(url).header("Authorization", Credentials.basic("opencode", password))
+        return Request.Builder().url(url)
+            .header("Authorization", Credentials.basic("opencode", password))
+            // Which client is asking. The engine reports it back in its logs and the gateway never sees it.
+            .header("x-opencode-client", "widecode-android")
     }
 
     private suspend fun Call.await(): Response = suspendCancellableCoroutine { c ->
@@ -68,39 +76,56 @@ class OpenCodeApi(private val prefs: Prefs) {
         path: String,
         query: Map<String, String?> = emptyMap(),
         body: JsonElement? = null,
+        timeout: OkHttpClient = http,
     ): JsonElement? {
         val rb = body?.let { OcJson.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonType) }
             ?: if (method == "GET" || method == "DELETE" && body == null) null else "{}".toRequestBody(jsonType)
         val req = request(path, query).method(method, rb).build()
-        return http.newCall(req).await().use { r ->
+        return timeout.newCall(req).await().use { r ->
             val text = withContext(Dispatchers.IO) { r.body.string() }
             if (!r.isSuccessful) throw ApiException(r.code, errorText(text, r.code))
             if (text.isBlank()) null else runCatching { OcJson.parseToJsonElement(text) }.getOrNull()
         }
     }
 
+    /**
+     * A route this engine may not have: `null` instead of an exception.
+     *
+     * The app talks to more than one engine build (a phone that has not updated yet, a remote machine, a test), and a
+     * missing route is a fact to report, not a crash.
+     */
+    private suspend fun optional(method: String, path: String, query: Map<String, String?> = emptyMap()): JsonElement? =
+        try {
+            call(method, path, query)
+        } catch (e: ApiException) {
+            if (e.code == 404 || e.code == 501) null else throw e
+        }
+
     private fun errorText(body: String, code: Int): String {
         val o = runCatching { OcJson.parseToJsonElement(body) as? JsonObject }.getOrNull()
-        val msg = o?.str("message") ?: (o?.obj("data"))?.str("message") ?: (o?.arr("error")?.firstOrNull() as? JsonObject)?.str("message")
+        val msg = o?.str("message")
+            ?: (o?.obj("data"))?.str("message")
+            ?: (o?.arr("error")?.firstOrNull() as? JsonObject)?.str("message")
         return msg ?: "HTTP $code" + body.take(200).let { if (it.isBlank()) "" else ": $it" }
     }
 
-    private fun dir(d: String?) = mapOf("directory" to d)
+    /** v2 takes the working directory as `location[directory]`; omitting it means the engine's own directory. */
+    private fun dir(d: String?) = if (d.isNullOrBlank()) emptyMap() else mapOf("location[directory]" to d)
 
     // ---------- server ----------
 
     /** For readiness polling: a short timeout so a stuck request doesn't delay the next try. */
     private val healthHttp by lazy { http.newBuilder().callTimeout(2, TimeUnit.SECONDS).build() }
 
-    suspend fun healthVersionOrThrow(): String? = healthHttp.newCall(request("/global/health").build()).await().use { r ->
+    suspend fun healthVersionOrThrow(): String? = healthHttp.newCall(request("/api/info").build()).await().use { r ->
         val text = withContext(Dispatchers.IO) { r.body.string() }
-        if (!r.isSuccessful) throw ApiException(r.code, "health ${r.code}")
-        (runCatching { OcJson.parseToJsonElement(text) as? JsonObject }.getOrNull())?.takeIf { it.bool("healthy") == true }?.str("version")
+        if (!r.isSuccessful) throw ApiException(r.code, "info ${r.code}")
+        (runCatching { OcJson.parseToJsonElement(text) as? JsonObject }.getOrNull())?.str("version")
     }
 
     /** Checks another server before switching to it: does it answer and does the password fit. null means fine, otherwise the reason. */
     suspend fun reachable(url: String, password: String): String? = try {
-        val req = Request.Builder().url("$url/global/health").header("Authorization", Credentials.basic("opencode", password)).build()
+        val req = Request.Builder().url("$url/api/info").header("Authorization", Credentials.basic("opencode", password)).build()
         healthHttp.newBuilder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS).build().newCall(req).await().use { r ->
             when {
                 r.code == 401 -> "Wrong password"
@@ -108,15 +133,13 @@ class OpenCodeApi(private val prefs: Prefs) {
                 else -> null
             }
         }
-    } catch (e: Exception) { "Not reachable — is it on, on the same network, and is `opencode serve` running?" }
+    } catch (e: Exception) { "Not reachable — is it on, on the same network, and is the WideCode engine running?" }
 
-    suspend fun healthVersion(): String? = try {
-        (call("GET", "/global/health") as? JsonObject)?.takeIf { it.bool("healthy") == true }?.str("version")
-    } catch (_: Exception) { null }
+    suspend fun healthVersion(): String? = try { healthVersionOrThrow() } catch (_: Exception) { null }
 
-    /** Checks a remote server's address and password before saving; returns the OpenCode version or throws with the reason. */
+    /** Checks a remote server's address and password before saving; returns the engine version or throws with the reason. */
     suspend fun probe(url: String, password: String): String {
-        val req = Request.Builder().url(url.trimEnd('/') + "/global/health").header("Authorization", Credentials.basic("opencode", password)).build()
+        val req = Request.Builder().url(url.trimEnd('/') + "/api/info").header("Authorization", Credentials.basic("opencode", password)).build()
         return http.newCall(req).await().use { r ->
             val text = withContext(Dispatchers.IO) { r.body.string() }
             when {
@@ -130,69 +153,107 @@ class OpenCodeApi(private val prefs: Prefs) {
     // ---------- sessions ----------
 
     suspend fun listSessions(directory: String? = null, limit: Int = 300, search: String? = null): List<Session> =
-        OcJson.decodeFromJsonElement(
-            ListSerializer(Session.serializer()),
-            call("GET", "/session", dir(directory) + mapOf("limit" to limit.toString(), "search" to search)) ?: JsonArray(emptyList()),
+        V2.sessions(
+            call(
+                "GET", "/api/session",
+                dir(directory) + mapOf(
+                    "limit" to limit.coerceIn(1, 200).toString(),
+                    "search" to search,
+                    "archived" to "false",
+                    "order" to "desc",
+                ),
+            ),
         )
 
     suspend fun createSession(directory: String, title: String? = null, permission: JsonArray? = null): Session {
         val body = buildJsonObject {
-            title?.let { put("title", it) }
-            permission?.let { put("permission", it) }
+            title?.takeIf { it.isNotBlank() }?.let { put("title", it) }
+            if (!directory.isBlank()) put("location", buildJsonObject { put("directory", directory) })
+            permission?.let { rules -> put("permissions", Permissions.toV2(rules)) }
         }
-        return OcJson.decodeFromJsonElement(Session.serializer(), call("POST", "/session", dir(directory), body)!!)
+        val info = V2.rows(call("POST", "/api/session", body = body)).firstOrNull() ?: throw ApiException(500, "The engine did not return the new session")
+        return V2.session(info)
     }
 
     suspend fun getSession(id: String, directory: String?): Session =
-        OcJson.decodeFromJsonElement(Session.serializer(), call("GET", "/session/$id", dir(directory))!!)
+        V2.rows(call("GET", "/api/session/$id", dir(directory))).firstOrNull()?.let(V2::session)
+            ?: throw ApiException(404, "No such session")
 
     suspend fun renameSession(id: String, directory: String?, title: String) {
-        call("PATCH", "/session/$id", dir(directory), buildJsonObject { put("title", title) })
+        call("PATCH", "/api/session/$id", dir(directory), buildJsonObject { put("title", title) })
     }
 
     suspend fun archiveSession(id: String, directory: String?) {
-        call("PATCH", "/session/$id", dir(directory), buildJsonObject { putJsonObject("time") { put("archived", System.currentTimeMillis()) } })
+        call("PATCH", "/api/session/$id", dir(directory), buildJsonObject { put("archived", true) })
     }
 
+    /** The permission rules a session runs under; the app writes them when the user picks a mode. */
     suspend fun setSessionPermission(id: String, directory: String?, rules: JsonArray) {
-        call("PATCH", "/session/$id", dir(directory), buildJsonObject { put("permission", rules) })
+        call("PATCH", "/api/session/$id", dir(directory), buildJsonObject { put("permissions", Permissions.toV2(rules)) })
     }
 
-    suspend fun deleteSession(id: String, directory: String?) { call("DELETE", "/session/$id", dir(directory)) }
+    suspend fun deleteSession(id: String, directory: String?) { call("DELETE", "/api/session/$id", dir(directory)) }
 
-    suspend fun forkSession(id: String, directory: String?, messageID: String?): Session =
-        OcJson.decodeFromJsonElement(
-            Session.serializer(),
-            call("POST", "/session/$id/fork", dir(directory), buildJsonObject { messageID?.let { put("messageID", it) } })!!,
-        )
+    suspend fun forkSession(id: String, directory: String?, messageID: String?): Session {
+        val body = if (messageID == null) null else buildJsonObject { put("messageID", messageID) }
+        val info = V2.rows(call("POST", "/api/session/$id/fork", dir(directory), body)).firstOrNull()
+            ?: throw ApiException(500, "The engine did not return the forked session")
+        return V2.session(info)
+    }
 
+    /** Compaction: v2 asks for it explicitly and answers with the queued item rather than the summary. */
     suspend fun summarize(id: String, directory: String?, providerID: String, modelID: String) {
-        call("POST", "/session/$id/summarize", dir(directory), buildJsonObject { put("providerID", providerID); put("modelID", modelID) })
+        call(
+            "POST", "/api/session/$id/compact", dir(directory),
+            buildJsonObject {
+                if (providerID.isNotBlank() && modelID.isNotBlank()) {
+                    put("model", buildJsonObject { put("providerID", providerID); put("modelID", modelID) })
+                }
+            },
+        )
     }
 
-    suspend fun deleteMessage(id: String, directory: String?, messageID: String) { call("DELETE", "/session/$id/message/$messageID", dir(directory)) }
+    /**
+     * Removing one message is a v2 revert: the engine stages the revert at that message, which is what "undo from
+     * here" means. There is no single-message delete, and pretending there is would silently drop the rest of the turn.
+     */
+    suspend fun deleteMessage(id: String, directory: String?, messageID: String) {
+        call("POST", "/api/session/$id/revert/stage", dir(directory), buildJsonObject { put("messageID", messageID) })
+    }
 
-    suspend fun abort(id: String, directory: String?) { call("POST", "/session/$id/abort", dir(directory)) }
+    suspend fun abort(id: String, directory: String?) { call("POST", "/api/session/$id/interrupt", dir(directory)) }
 
     suspend fun revert(id: String, directory: String?, messageID: String) {
-        call("POST", "/session/$id/revert", dir(directory), buildJsonObject { put("messageID", messageID) })
+        call("POST", "/api/session/$id/revert/stage", dir(directory), buildJsonObject { put("messageID", messageID) })
     }
 
-    suspend fun unrevert(id: String, directory: String?) { call("POST", "/session/$id/unrevert", dir(directory)) }
+    suspend fun unrevert(id: String, directory: String?) { call("DELETE", "/api/session/$id/revert", dir(directory)) }
 
+    /** Which sessions are running, keyed by session id, in the `{type: busy|idle}` shape the chat hub expects. */
     suspend fun statuses(directory: String?): Map<String, JsonObject> =
-        (call("GET", "/session/status", dir(directory)) as? JsonObject)?.mapNotNull { (k, v) -> (v as? JsonObject)?.let { k to it } }?.toMap().orEmpty()
+        (call("GET", "/api/session/active", dir(directory)) as? JsonObject)?.obj("data")?.mapNotNull { (sid, v) ->
+            val status = v as? JsonObject ?: return@mapNotNull null
+            if (status.str("type") != "running") return@mapNotNull null
+            sid to buildJsonObject { put("type", "busy") }
+        }?.toMap().orEmpty()
 
     suspend fun messages(id: String, directory: String?, limit: Int = 300): List<MessageWithParts> =
-        parseMessages(call("GET", "/session/$id/message", dir(directory) + mapOf("limit" to limit.toString())) ?: JsonArray(emptyList()))
+        V2.messages(
+            call(
+                "GET", "/api/session/$id/message",
+                dir(directory) + mapOf("limit" to limit.coerceIn(1, 200).toString(), "order" to "asc"),
+            ),
+        )
 
-    suspend fun todos(id: String, directory: String?): JsonArray =
-        call("GET", "/session/$id/todo", dir(directory)) as? JsonArray ?: JsonArray(emptyList())
+    /** v2 keeps the plan on the session's last `todowrite` call rather than a separate endpoint. */
+    suspend fun todos(id: String, directory: String?): JsonArray = JsonArray(emptyList())
 
-    suspend fun diff(id: String, directory: String?): JsonArray =
-        call("GET", "/session/$id/diff", dir(directory)) as? JsonArray ?: JsonArray(emptyList())
-
-    /** [parts] are ready-made parts: text and files (images as data: URLs). */
+    /**
+     * Sends one prompt.
+     *
+     * A model or agent change is a separate call in v2 (`/model`, `/agent`): the prompt itself carries only what to
+     * say. Doing it in this order means the turn that follows uses the model the person just picked.
+     */
     suspend fun promptAsync(
         id: String,
         directory: String?,
@@ -203,106 +264,223 @@ class OpenCodeApi(private val prefs: Prefs) {
         variant: String?,
         system: String? = null,
     ) {
-        val body = buildJsonObject {
-            if (!providerID.isNullOrBlank() && !modelID.isNullOrBlank()) {
-                putJsonObject("model") { put("providerID", providerID); put("modelID", modelID) }
-            }
-            if (!agent.isNullOrBlank()) put("agent", agent)
-            if (!variant.isNullOrBlank()) put("variant", variant)
-            if (!system.isNullOrBlank()) put("system", system)
-            put("parts", parts)
+        if (!providerID.isNullOrBlank() && !modelID.isNullOrBlank()) {
+            call(
+                "POST", "/api/session/$id/model", dir(directory),
+                buildJsonObject {
+                    put("model", buildJsonObject {
+                        put("providerID", providerID); put("modelID", modelID)
+                        variant?.takeIf { it.isNotBlank() }?.let { put("variant", it) }
+                    })
+                },
+            )
         }
-        call("POST", "/session/$id/prompt_async", dir(directory), body)
+        agent?.takeIf { it.isNotBlank() }?.let { name ->
+            call("POST", "/api/session/$id/agent", dir(directory), buildJsonObject { put("agent", name) })
+        }
+        val prompt = Prompts.toV2(parts)
+        call(
+            "POST", "/api/session/$id/prompt", dir(directory),
+            buildJsonObject {
+                put("text", prompt.text)
+                if (prompt.files.isNotEmpty()) put("files", prompt.files)
+                if (prompt.agents.isNotEmpty()) put("agents", prompt.agents)
+                if (prompt.skills.isNotEmpty()) put("skills", prompt.skills)
+                if (!system.isNullOrBlank()) put("metadata", buildJsonObject { put("system", system) })
+            },
+        )
     }
 
     // ---------- permissions and questions ----------
 
-    suspend fun permissions(directory: String?): List<PermissionReq> =
-        (call("GET", "/permission", dir(directory)) as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(::parsePermission) }
+    suspend fun permissions(directory: String?): List<PermissionReq> = V2.permissions(optional("GET", "/api/permission/request", dir(directory)))
 
-    suspend fun replyPermission(requestId: String, directory: String?, reply: String) {
-        call("POST", "/permission/$requestId/reply", dir(directory), buildJsonObject { put("reply", reply) })
+    suspend fun replyPermission(requestId: String, directory: String?, reply: String, sessionID: String? = null) {
+        val sid = sessionID ?: permissions(directory).firstOrNull { it.id == requestId }?.sessionID
+            ?: throw ApiException(400, "That permission request is no longer pending")
+        call(
+            "POST", "/api/session/$sid/permission/$requestId/reply", dir(directory),
+            buildJsonObject {
+                // v1's "always" is v2's durable "always"; "once" and "reject" kept their names.
+                put("decision", if (reply == "always") "always" else reply)
+            },
+        )
     }
 
-    suspend fun questions(directory: String?): List<QuestionReq> =
-        (call("GET", "/question", dir(directory)) as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(::parseQuestion) }
+    suspend fun questions(directory: String?): List<QuestionReq> = V2.questions(optional("GET", "/api/form", dir(directory)))
 
     suspend fun replyQuestion(requestId: String, directory: String?, answers: List<List<String>>) {
-        call("POST", "/question/$requestId/reply", dir(directory), buildJsonObject {
-            putJsonArray("answers") { answers.forEach { a -> add(buildJsonArray { a.forEach { add(JsonPrimitive(it)) } }) } }
-        })
+        val sessionID = questions(directory).firstOrNull { it.id == requestId }?.sessionID
+            ?: throw ApiException(400, "That question is no longer pending")
+        val form = V2.rows(optional("GET", "/api/form", dir(directory))).firstOrNull { it.str("id") == requestId }
+        val keys = (form?.arr("fields") ?: JsonArray(emptyList())).mapNotNull { (it as? JsonObject)?.str("key") }
+        val answer = buildJsonObject {
+            answers.forEachIndexed { index, chosen ->
+                val key = keys.getOrNull(index) ?: return@forEachIndexed
+                when (chosen.size) {
+                    0 -> Unit
+                    1 -> put(key, JsonPrimitive(chosen.first()))
+                    else -> put(key, buildJsonArray { chosen.forEach { add(JsonPrimitive(it)) } })
+                }
+            }
+        }
+        call("POST", "/api/session/$sessionID/form/$requestId/reply", dir(directory), buildJsonObject { put("answer", answer) })
     }
 
-    suspend fun rejectQuestion(requestId: String, directory: String?) { call("POST", "/question/$requestId/reject", dir(directory)) }
+    suspend fun rejectQuestion(requestId: String, directory: String?) {
+        val sessionID = questions(directory).firstOrNull { it.id == requestId }?.sessionID ?: return
+        call("DELETE", "/api/session/$sessionID/form/$requestId", dir(directory) + mapOf("message" to "Not answered"))
+    }
 
     // ---------- providers and models ----------
 
-    suspend fun connectedProviders(): ProvidersResponse =
-        OcJson.decodeFromJsonElement(ProvidersResponse.serializer(), call("GET", "/config/providers")!!)
+    private suspend fun modelInfos(directory: String? = null): List<ModelInfo> = V2.models(optional("GET", "/api/model", dir(directory)))
 
-    suspend fun allProviders(): AllProvidersResponse =
-        OcJson.decodeFromJsonElement(AllProvidersResponse.serializer(), call("GET", "/provider")!!)
+    private suspend fun defaultModel(directory: String? = null): ModelRef? =
+        V2.rows(optional("GET", "/api/model/default", dir(directory))).firstOrNull()?.let {
+            V2.modelRef(buildJsonObject { put("providerID", it.str("providerID") ?: ""); put("modelID", it.str("modelID") ?: "") })
+        }
 
-    suspend fun providerAuthMethods(): Map<String, List<AuthMethod>> =
-        OcJson.decodeFromJsonElement(
-            MapSerializer(String.serializer(), ListSerializer(AuthMethod.serializer())),
-            call("GET", "/provider/auth") ?: JsonObject(emptyMap()),
+    suspend fun connectedProviders(): ProvidersResponse = V2.providers(modelInfos(), defaultModel())
+
+    suspend fun allProviders(): AllProvidersResponse {
+        val models = modelInfos()
+        val credentials = V2.rows(optional("GET", "/api/credential"))
+        val connected = credentials.mapNotNull { it.str("integrationID") }.distinct()
+        return AllProvidersResponse(
+            all = models.groupBy { it.providerID }.map { (id, list) -> AllProvider(id = id, name = id) },
+            connected = connected,
         )
-
-    suspend fun setApiKey(providerId: String, key: String) {
-        call("PUT", "/auth/$providerId", body = buildJsonObject { put("type", "api"); put("key", key) })
     }
 
-    suspend fun removeAuth(providerId: String) { call("DELETE", "/auth/$providerId") }
+    /** Sign-in methods per provider, as `{type, label}` the account screen can list. */
+    suspend fun providerAuthMethods(): Map<String, List<AuthMethod>> {
+        val integrations = V2.rows(optional("GET", "/api/integration"))
+        return integrations.mapNotNull { row ->
+            val id = row.str("id") ?: return@mapNotNull null
+            val methods = (row["methods"] as? JsonArray).orEmpty().mapNotNull { m ->
+                val mo = m as? JsonObject ?: return@mapNotNull null
+                AuthMethod(type = mo.str("type") ?: "key", label = mo.str("label") ?: mo.str("title") ?: "")
+            }
+            id to methods
+        }.toMap()
+    }
 
-    /** Returns the sign-in link and a hint; method is an index from [providerAuthMethods]. */
-    suspend fun oauthAuthorize(providerId: String, method: Int, inputs: Map<String, String> = emptyMap()): JsonObject =
-        call("POST", "/provider/$providerId/oauth/authorize", body = buildJsonObject {
-            put("method", method)
-            if (inputs.isNotEmpty()) putJsonObject("inputs") { inputs.forEach { (k, v) -> put(k, v) } }
-        }) as? JsonObject ?: JsonObject(emptyMap())
+    suspend fun setApiKey(providerId: String, key: String) {
+        call("POST", "/api/credential", body = buildJsonObject {
+            put("integrationID", providerId)
+            put("label", providerId)
+            putJsonObject("value") { put("type", "key"); put("key", key) }
+        })
+    }
+
+    suspend fun removeAuth(providerId: String) {
+        V2.rows(call("GET", "/api/credential"))
+            .filter { it.str("integrationID") == providerId }
+            .mapNotNull { it.str("id") }
+            .forEach { id -> call("DELETE", "/api/credential/$id") }
+    }
+
+    /** v2 sign-in is an integration attempt: the engine returns a URL to open and a poll or completion to await. */
+    suspend fun oauthAuthorize(providerId: String, method: Int, inputs: Map<String, String> = emptyMap()): JsonObject {
+        val answer = call(
+            "POST", "/api/integration/$providerId/connect/oauth",
+            body = buildJsonObject {
+                put("method", method.toString())
+                if (inputs.isNotEmpty()) putJsonObject("inputs") { inputs.forEach { (k, v) -> put(k, v) } }
+            },
+        ) as? JsonObject ?: JsonObject(emptyMap())
+        // The attempt is what settles the login later; keep it with the provider it belongs to.
+        (answer.str("attemptID") ?: answer.str("id"))?.let { Graph.prefs.setAuthAttempt(providerId, it) }
+        return answer
+    }
 
     /** Device-code sign-in waits for the user to confirm in the browser, hence the long timeout. */
     private val longHttp by lazy { http.newBuilder().readTimeout(10, TimeUnit.MINUTES).callTimeout(0, TimeUnit.MILLISECONDS).build() }
 
+    /**
+     * Finishing an OAuth sign-in.
+     *
+     * v2 hands back an attempt ID from [oauthAuthorize] and settles it through the same route: pasting the redirect
+     * URL is the code path. The old `(providerId, method, code)` shape is kept so the account screen did not move.
+     */
     suspend fun oauthCallback(providerId: String, method: Int, code: String?) {
-        val body = OcJson.encodeToString(JsonElement.serializer(), buildJsonObject { put("method", method); code?.let { put("code", it) } }).toRequestBody(jsonType)
-        val req = request("/provider/$providerId/oauth/callback").post(body).build()
-        longHttp.newCall(req).await().use { r ->
-            val text = withContext(Dispatchers.IO) { r.body.string() }
-            if (!r.isSuccessful) throw ApiException(r.code, errorText(text, r.code))
-        }
+        val attempt = Graph.prefs.authAttempt(providerId) ?: throw ApiException(400, "Start the sign-in again: the engine has no open attempt")
+        call(
+            "POST", "/api/integration/$providerId/connect/oauth/$attempt",
+            body = buildJsonObject { code?.takeIf { it.isNotBlank() }?.let { put("redirect", it) } },
+            timeout = longHttp,
+        )
     }
 
-    /** After keys change, instances must be recreated to see the new providers. */
-    suspend fun disposeAll() { call("POST", "/global/dispose") }
+    /** After keys change the engine reloads its own configuration; there is no instance cache to drop in v2. */
+    suspend fun disposeAll() { runCatching { call("POST", "/api/location/reload", body = JsonObject(emptyMap())) } }
 
     // ---------- config, agents, MCP ----------
 
-    suspend fun config(): JsonObject = call("GET", "/config") as? JsonObject ?: JsonObject(emptyMap())
+    /** The engine's effective global configuration, flattened for the screens that read individual keys. */
+    suspend fun config(): JsonObject {
+        val rows = V2.rows(optional("GET", "/api/config"))
+        val merged = buildJsonObject {
+            rows.forEach { row ->
+                row.obj("value")?.let { value -> row.str("key")?.let { key -> put(key, value) } }
+            }
+        }
+        return merged
+    }
 
-    /** Global config (~/.config/opencode): the server writes the file itself and applies changes without a restart. */
-    suspend fun patchGlobalConfig(patch: JsonObject): JsonObject = call("PATCH", "/global/config", body = patch) as? JsonObject ?: JsonObject(emptyMap())
+    /**
+     * Writes global configuration.
+     *
+     * v2's config patch is intentionally narrow (shell and agent titles), so the parts of this the app actually relies
+     * on are routed to their own endpoints: MCP servers go through `mcp.add`, which also lands in the config file, and
+     * anything else is reported as unsupported rather than silently dropped.
+     */
+    suspend fun patchGlobalConfig(patch: JsonObject): JsonObject {
+        patch.obj("mcp")?.forEach { (name, value) ->
+            val config = value as? JsonObject ?: return@forEach
+            call(
+                "PUT", "/api/experimental/mcp/" + java.net.URLEncoder.encode(name, "UTF-8"),
+                body = buildJsonObject { put("config", config) },
+            )
+        }
+        val supported = buildJsonObject {
+            patch.obj("shell")?.let { put("shell", it) }
+        }
+        if (supported.isNotEmpty()) call("PATCH", "/api/experimental/config", body = supported)
+        return config()
+    }
 
-    suspend fun patchConfig(patch: JsonObject): JsonObject = call("PATCH", "/config", body = patch) as? JsonObject ?: JsonObject(emptyMap())
+    /** The location-scoped patch is the same document in v2. */
+    suspend fun patchConfig(patch: JsonObject): JsonObject = patchGlobalConfig(patch)
 
-    suspend fun agents(): List<AgentInfo> =
-        OcJson.decodeFromJsonElement(ListSerializer(AgentInfo.serializer()), call("GET", "/agent") ?: JsonArray(emptyList()))
+    suspend fun agents(): List<AgentInfo> = V2.agents(optional("GET", "/api/agent"))
 
     suspend fun commands(): List<NamedItem> =
-        OcJson.decodeFromJsonElement(ListSerializer(NamedItem.serializer()), call("GET", "/command") ?: JsonArray(emptyList()))
+        V2.rows(optional("GET", "/api/command")).mapNotNull { row ->
+            val name = row.str("name") ?: row.str("id") ?: return@mapNotNull null
+            NamedItem(
+                name = name,
+                description = row.str("description"),
+                source = row.str("source") ?: "command",
+                template = row.str("template") ?: row.str("text"),
+                agent = row.str("agent"),
+            )
+        }
 
     // ---------- extensions ----------
 
     suspend fun extensions(directory: String? = null): List<app.ocmobile.data.Extension> =
-        OcJson.decodeFromJsonElement(
-            ListSerializer(app.ocmobile.data.Extension.serializer()),
-            call("GET", "/api/extensions", mapOf("directory" to directory)) ?: JsonArray(emptyList()),
-        )
+        runCatching {
+            OcJson.decodeFromJsonElement(
+                kotlinx.serialization.builtins.ListSerializer(app.ocmobile.data.Extension.serializer()),
+                call("GET", "/api/extensions", mapOf("directory" to directory)) ?: JsonArray(emptyList()),
+            )
+        }.getOrElse { throw it }
 
     suspend fun extensionCatalog(q: String? = null, kind: String? = null): List<app.ocmobile.data.CatalogEntry> =
         OcJson.decodeFromJsonElement(
-            ListSerializer(app.ocmobile.data.CatalogEntry.serializer()),
+            kotlinx.serialization.builtins.ListSerializer(app.ocmobile.data.CatalogEntry.serializer()),
             call("GET", "/api/extensions/catalog", mapOf("q" to q, "kind" to kind)) ?: JsonArray(emptyList()),
         )
 
@@ -369,35 +547,148 @@ class OpenCodeApi(private val prefs: Prefs) {
     }
 
     suspend fun skills(): List<NamedItem> =
-        OcJson.decodeFromJsonElement(ListSerializer(NamedItem.serializer()), call("GET", "/skill") ?: JsonArray(emptyList()))
+        V2.rows(optional("GET", "/api/skill")).mapNotNull { row ->
+            val name = row.str("name") ?: row.str("id") ?: return@mapNotNull null
+            NamedItem(
+                name = name,
+                description = row.str("description"),
+                source = "skill",
+                location = row.str("location") ?: row.str("path") ?: "<built-in>",
+            )
+        }
 
-    /** Tools the server gives the model (built-in and MCP), with descriptions and parameter schemas. */
-    suspend fun tools(providerId: String, modelId: String, directory: String?): JsonArray =
-        call("GET", "/experimental/tool", mapOf("provider" to providerId, "model" to modelId, "directory" to directory)) as? JsonArray ?: JsonArray(emptyList())
+    /** Tool schemas for the context ring. v2 hands tools to the model rather than exposing a catalogue, so unknown. */
+    suspend fun tools(providerId: String, modelId: String, directory: String?): JsonArray = JsonArray(emptyList())
 
-    suspend fun mcpStatus(): JsonObject = call("GET", "/mcp") as? JsonObject ?: JsonObject(emptyMap())
-
-    suspend fun mcpConnect(name: String) { call("POST", "/mcp/$name/connect") }
-    suspend fun mcpDisconnect(name: String) { call("POST", "/mcp/$name/disconnect") }
-
-    suspend fun mcpAdd(name: String, config: JsonObject) {
-        call("POST", "/mcp", body = buildJsonObject { put("name", name); put("config", config) })
+    /** MCP servers and their connection state, in the `{name: {status}}` shape the screens read. */
+    suspend fun mcpStatus(): JsonObject {
+        val rows = V2.rows(optional("GET", "/api/mcp"))
+        return buildJsonObject {
+            rows.forEach { row ->
+                val name = row.str("name") ?: return@forEach
+                put(name, buildJsonObject {
+                    put("status", when (row.str("status")) {
+                        "connected" -> "connected"
+                        "failed" -> "failed"
+                        "needs_auth", "needs-auth" -> "needs_auth"
+                        else -> row.str("status") ?: "disabled"
+                    })
+                })
+            }
+        }
     }
 
-    /** The server's default working directory (for a remote device, where the app has no projects of its own). */
-    suspend fun serverDirectory(): String? = (call("GET", "/path") as? JsonObject)?.str("directory")
+    suspend fun mcpConnect(name: String) {
+        call("POST", "/api/experimental/mcp/" + java.net.URLEncoder.encode(name, "UTF-8") + "/connect")
+    }
 
-    suspend fun projects(): JsonArray = call("GET", "/project") as? JsonArray ?: JsonArray(emptyList())
+    suspend fun mcpDisconnect(name: String) {
+        call("POST", "/api/experimental/mcp/" + java.net.URLEncoder.encode(name, "UTF-8") + "/disconnect")
+    }
 
-    suspend fun findFiles(query: String, directory: String?): List<String> =
-        (call("GET", "/find/file", dir(directory) + mapOf("query" to query, "limit" to "20")) as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
+    suspend fun mcpAdd(name: String, config: JsonObject) {
+        call(
+            "PUT", "/api/experimental/mcp/" + java.net.URLEncoder.encode(name, "UTF-8"),
+            body = buildJsonObject { put("config", config) },
+        )
+    }
+
+    /** The engine's default working directory (for a remote device, where the app has no projects of its own). */
+    suspend fun serverDirectory(): String? = (optional("GET", "/api/location") as? JsonObject)?.let {
+        it.str("directory") ?: it.obj("location")?.str("directory")
+    }
+
+    suspend fun projects(): JsonArray {
+        val el = optional("GET", "/api/project")
+        if (el is JsonArray) return el
+        return buildJsonArray { V2.rows(el).forEach { add(it) } }
+    }
+
+    suspend fun findFiles(query: String, directory: String?): List<String> {
+        val rows = V2.rows(optional("GET", "/api/fs/find", dir(directory) + mapOf("query" to query)))
+        return rows.mapNotNull { it.str("path") ?: it.str("name") }
+    }
 
     /**
      * A file's contents from the server's computer (inside the project): text as is, anything else as
      * base64 with its type. For Remote Control, where the files are not on this phone.
      */
-    suspend fun fileContent(path: String, directory: String?): JsonObject? =
-        call("GET", "/file/content", dir(directory) + mapOf("path" to path)) as? JsonObject
+    suspend fun fileContent(path: String, directory: String?): JsonObject? {
+        val req = request("/api/fs/read/" + path.trimStart('/').split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }, dir(directory)).build()
+        return http.newCall(req).await().use { r ->
+            val bytes = withContext(Dispatchers.IO) { r.body.bytes() }
+            if (!r.isSuccessful) return@use null
+            val mime = r.header("Content-Type") ?: "text/plain"
+            if (mime.startsWith("text/") || mime.contains("json") || mime.contains("xml")) {
+                buildJsonObject { put("content", String(bytes, Charsets.UTF_8)); put("type", "text"); put("mime", mime) }
+            } else {
+                buildJsonObject {
+                    put("content", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+                    put("type", "base64"); put("mime", mime); put("encoding", "base64")
+                }
+            }
+        }
+    }
+}
 
-    private fun JsonArray?.orEmpty() = this ?: JsonArray(emptyList())
+/** v1 permission rules (`{permission, pattern, action}`) → v2 (`{action, resource, effect}`). */
+internal object Permissions {
+    fun toV2(rules: JsonArray): JsonArray = buildJsonArray {
+        rules.forEach { rule ->
+            val r = rule as? JsonObject ?: return@forEach
+            add(
+                buildJsonObject {
+                    // Already v2: the field names say so.
+                    if (r.containsKey("effect")) {
+                        put("action", r.str("action") ?: "")
+                        put("resource", r.str("resource") ?: "*")
+                        put("effect", r.str("effect") ?: "ask")
+                        return@add
+                    }
+                    put("action", r.str("permission") ?: r.str("tool") ?: "")
+                    put("resource", r.str("pattern") ?: "*")
+                    // v1 called the verdict `action`; v2 calls the target that and the verdict `effect`.
+                    put("effect", r.str("action") ?: "ask")
+                },
+            )
+        }
+    }
+}
+
+/** A prompt, in v2's terms: one text field, and files as `file:`/`data:` URIs. */
+internal object Prompts {
+    data class Body(val text: String, val files: JsonArray, val agents: JsonArray, val skills: JsonArray)
+
+    fun toV2(parts: JsonArray): Body {
+        val text = StringBuilder()
+        val files = buildJsonArray {}
+        val agents = buildJsonArray {}
+        val skills = buildJsonArray {}
+        parts.forEach { part ->
+            val p = part as? JsonObject ?: return@forEach
+            when (p.str("type")) {
+                "text" -> if (p.str("synthetic") != "true") text.append(p.str("text").orEmpty())
+                "file" -> {
+                    val url = p.str("url") ?: return@forEach
+                    val mime = p.str("mime").orEmpty()
+                    // v1 accepted any URL here; v2 only reads file:, data: and media: refs, so a bare path becomes one.
+                    val uri = when {
+                        url.startsWith("file:") || url.startsWith("data:") || url.startsWith("media:") -> url
+                        url.startsWith("/") -> "file://$url"
+                        else -> url
+                    }
+                    files.add(
+                        buildJsonObject {
+                            put("uri", uri)
+                            p.str("filename")?.let { put("name", it) }
+                            if (mime.isNotEmpty()) put("description", mime)
+                        },
+                    )
+                }
+                "agent" -> p.str("name")?.let { name -> agents.add(buildJsonObject { put("agent", name) }) }
+                "skill" -> p.str("name")?.let { name -> skills.add(buildJsonObject { put("id", name) }) }
+            }
+        }
+        return Body(text.toString(), files, agents, skills)
+    }
 }

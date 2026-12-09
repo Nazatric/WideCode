@@ -160,6 +160,20 @@ class Chat(val id: String, private val api: OpenCodeApi) {
                 m.parts.removeAll { it.id == pid }
             }
             "todo.updated" -> props.arr("todos")?.let { todos = parseTodos(it) }
+            // The turn ended (or a step was superseded): re-read the durable log rather than trusting the fragments that
+            // arrived live. A discarded attempt leaves nothing behind, and nothing is shown twice.
+            app.ocmobile.api.V2Events.RELOAD -> reloadSoon()
+        }
+    }
+
+    private var reloadJob: kotlinx.coroutines.Job? = null
+
+    /** Coalesces the reloads a single turn can trigger: one re-read after the last event, not one per event. */
+    private fun reloadSoon() {
+        reloadJob?.cancel()
+        reloadJob = app.ocmobile.Graph.scope.launch {
+            kotlinx.coroutines.delay(220)
+            load()
         }
     }
 

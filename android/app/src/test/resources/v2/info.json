@@ -1,0 +1,12 @@
+{
+  "capabilities": {
+    "persistentPty": true
+  },
+  "hostname": "<m>",
+  "paths": {
+    "tmp": "<m>"
+  },
+  "pid": "<m>",
+  "urls": "<m>",
+  "version": "contract"
+}

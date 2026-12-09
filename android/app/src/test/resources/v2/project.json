@@ -1,0 +1,13 @@
+[
+  {
+    "canonical": "<path>",
+    "id": "<m>",
+    "sandboxes": [],
+    "time": {
+      "active": "<ts>",
+      "created": "<ts>",
+      "updated": "<ts>"
+    },
+    "vcs": "git"
+  }
+]

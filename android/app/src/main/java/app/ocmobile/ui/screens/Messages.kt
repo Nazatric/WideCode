@@ -290,6 +290,12 @@ fun AssistantBlock(m: ChatMessage, last: Boolean, onImage: (String) -> Unit, onL
                 "patch" -> InfoLine(Ic.Diff, "Patch · ${p.raw.arr("files")?.size ?: 0} files")
                 "compaction" -> InfoLine(Ic.Sparkle, "Context compacted")
                 "retry" -> InfoLine(Ic.Refresh, "Retrying…")
+                // A recovery handoff: the answer continues on another model, and the reader deserves to know where and
+                // why rather than wondering why the voice changed.
+                "model-switched" -> {
+                    val to = listOfNotNull(p.raw.str("providerID"), p.raw.str("modelID")).filter { it.isNotBlank() }.joinToString("/")
+                    InfoLine(Ic.Refresh, if (to.isBlank()) "Switched model" else "Switched to $to")
+                }
             }
           } }
         }

@@ -46,6 +46,18 @@ class Prefs(ctx: Context) {
     }
 
     // Side menu: its sections in order (hidden ones are left out), then what the chat list shows
+    /**
+     * A build on this phone to install instead of downloading the release: for testing an engine from CI without
+     * publishing it. Blank means "download the release".
+     */
+    var engineLocalPath by str("engine_local_path", "")
+
+    /** The open sign-in attempt per provider: the engine settles OAuth through the attempt it handed out. */
+    fun authAttempt(provider: String): String? = sp.getString("auth_attempt_$provider", null)
+    fun setAuthAttempt(provider: String, attempt: String?) {
+        sp.edit().apply { if (attempt == null) remove("auth_attempt_$provider") else putString("auth_attempt_$provider", attempt) }.apply()
+    }
+
     var drawerSections by str("drawer_sections", "scheduled,devices,projects,artifacts,memory,mascot,settings")
     var drawerRecent by str("drawer_recent", "12")
     var drawerByDay by bool("drawer_by_day", true)

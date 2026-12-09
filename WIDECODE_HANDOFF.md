@@ -64,6 +64,32 @@ before. The `session.retry` hook still has the last word on a proposal the provi
 | M4 rebrand + v2 API client | **done** | `4c59f67`: `applicationId com.widecode.android`, name WideCode, `widecode://connect`, `cl0udly` gone from code/assets/i18n, pet screens and emoji removed, Keystore secret store, Basic-auth recovery client, `Recovery` screen in Settings |
 | M5 Android recovery surfaces + CI | **done** | `4c59f67`, `f752bd9`: `RecoveryRepository`, `AndroidNetworkMonitor`, `RecoveryWakeWorker`, `RuntimeEngineStrategy`/`ProotUbuntuEngine` (SHA-256 verified), `CrashLoopGuard`, `RecoveryStatusBanner`, `FallbackChainSettingsScreen`, `RecoveryNotificationManager`, JVM unit tests, three-job `build-android.yml` |
 | M6 handoff | **this file** | |
+| M7 extension layer (engine) | **done** | `de5a787`…`bedca40`: `core/src/extensions/{source,runtime,plan,catalog,registry,service}.ts`; `Source` union (`github`/`npm`/`pypi`/`remote`/`builtin`), install plans with absolute PRoot binaries, curated arm64 catalog (12 MCP, 8 skills), keyless Official MCP Registry client, approval state machine (`pending → installing → installed/failed/denied`) |
+| M8 extension service, host and API | **done** | `81a9a96`, `ffde192`, `39a2145`, `935a990`: `extensions/host.ts` (apt/git/npm inside PRoot, MCP entry via `Mcp.Service`, skills copied from a checkout), `protocol/src/groups/extensions.ts` (7 routes), `server/src/handlers/extensions.ts`, agent tools `widecode_install_{mcp,skill,plugin}` behind the Allow/Deny gate, 44 core tests + 5 API tests |
+| M9 Discover screen (android) | **done** | `2d0e439`: `data/Extensions.kt`, `data/Extensions` state shared through `extension.*` events, `ui/screens/DiscoverScreen.kt` (catalog, live registry, badges, "waiting for you", add-from-link), drawer and Settings rows |
+| M10 phone files (A) | **done** | `7298ae4`: `data/PhoneFiles.kt` (three modes), `MANAGE_EXTERNAL_STORAGE` + legacy storage permissions, PRoot `--bind /mnt/phone` (read-only in Read & copy), `core/src/external-access.ts` enforcing the mode in `FileAccess.authorizeExternal`, `ui/screens/FilesScreen.kt`, 8 tests |
+| M11 per-project MCP (fix) | **done** | `c3171f5`: a request carries its directory, approve/remove run inside that project's services (`LocationServiceMap`), the list adopts MCP servers already in `opencode.json` |
+| M12 limit notification (E) | **done** | `47acc23`: `data/LimitNotice.kt` (high-priority, tap → chat), `prefs.autoSwitch` in Settings → Models, auto-switch keeps resending but the notification always says which model took over |
+
+## Extensions, phone files and limits: what is not done yet
+
+- **Provisioning progress.** An install reports which step is running and the tail of its output, and the Discover card
+  shows the state, but the *first* use of a language runtime (`apt-get install nodejs npm`, `uv`, OpenJDK 21) is a
+  long silent minute on a slow phone. The plan already carries the steps; what is missing is a per-step progress bar in
+  the card instead of one line of text.
+- **Skills worth installing.** The skills catalog is a curated list of eight repositories. The `skills.sh` /
+  `vercel-labs/skills` ecosystem search is not wired: `owner/repo@skill` installs work, discovery of *what* to install
+  is a fixed list.
+- **Badges on the registry results.** Registry entries that cannot run here are labelled "desktop only" from
+  `requirementsOf`; the finer badges (`PRoot Node/Python`, `Heavy · Needs JDK/Ghidra`) are only in the shipped catalog.
+- **Update banner (F).** `OcUpdater` already checks, downloads, health-tests on a spare port and swaps with a
+  three-day `opencode.prev`, and `Updater` does the same for the APK. The dismissible on-launch banner is not written:
+  today an available engine build surfaces in Settings → Server, not on the chat screen.
+- **PRoot CLI refresh.** `runtime/*` installs the toolchain once; a later `radare2`/`jadx`/`Ghidra` version is only
+  fetched by an install that asks for it. Nothing checks those for updates.
+- **Keystore-backed env for MCP entries.** `envKeys` exists in the install plan and the service stores permissions, but
+  secrets for MCP server environments are still written to `opencode.json` in clear; moving them to the app's
+  `SecretStore` needs a resolver the engine can call.
 
 ## Commits
 

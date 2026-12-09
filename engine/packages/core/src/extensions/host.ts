@@ -78,21 +78,40 @@ async function repositoryCommand(directory: string): Promise<ReadonlyArray<strin
  * Returns what happened rather than failing: the entry is already live in this process, so a config file that cannot be
  * read is a warning to the person ("until the next restart"), not a failed install.
  */
-async function persist(name: string, config: Mcp.ServerConfig, remove = false): Promise<string> {
+async function update(apply: (info: Record<string, unknown>) => Record<string, unknown>, done: string): Promise<string> {
   for (const file of ExtensionPersist.CONFIG_FILES) {
     const text = await fs.readFile(file, "utf8").catch(() => undefined)
     if (text === undefined && file !== ExtensionPersist.CONFIG_FILES[0]) continue
     const document = ExtensionPersist.parseDocument(text)
     // Never overwrite a file this cannot understand: losing someone's providers to a stray comment is not a trade.
-    if (document.type === "unreadable") return `opencode.jsonc could not be read (${document.reason}), so this entry lasts until the engine restarts`
-    const next = remove
-      ? ExtensionPersist.withoutEntry(document.info, name)
-      : ExtensionPersist.withEntry(document.info, name, config)
+    if (document.type === "unreadable")
+      return `opencode.jsonc could not be read (${document.reason}), so this entry lasts until the engine restarts`
+    const next = apply(document.info)
     await fs.mkdir(path.dirname(file), { recursive: true })
     await fs.writeFile(file, `${JSON.stringify(next, null, 2)}\n`, "utf8")
-    return remove ? "removed from opencode.jsonc" : "written to opencode.jsonc"
+    return done
   }
   return "kept for this session only"
+}
+
+async function persist(name: string, config: Mcp.ServerConfig, remove = false): Promise<string> {
+  return update(
+    (info) => (remove ? ExtensionPersist.withoutEntry(info, name) : ExtensionPersist.withEntry(info, name, config)),
+    remove ? "removed from opencode.jsonc" : "written to opencode.jsonc",
+  )
+}
+
+/**
+ * Records a switch-off (or back on) in the config file.
+ *
+ * Called after the live connect/disconnect, and failure is not fatal: the live state already changed, and the sentence
+ * says whether the file agreed.
+ */
+export async function setEnabled(name: string, enabled: boolean): Promise<string> {
+  return update(
+    (info) => ExtensionPersist.withEnabled(info, name, enabled),
+    enabled ? "switched on in opencode.jsonc" : "switched off in opencode.jsonc",
+  )
 }
 
 export const makeHandler = Effect.fn("Extensions.makeHandler")(function* () {

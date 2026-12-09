@@ -1,4 +1,5 @@
 import { ExtensionCatalog } from "@opencode/core/extensions/catalog"
+import { ExtensionHost } from "@opencode/core/extensions/host"
 import { ExtensionPreview } from "@opencode/core/extensions/preview"
 import { ExtensionRegistry } from "@opencode/core/extensions/registry"
 import { ExtensionService } from "@opencode/core/extensions/service"
@@ -221,6 +222,8 @@ export const ExtensionsHandler = HttpApiBuilder.group(Api, "server.extensions", 
               yield* ctx.payload.enabled
                 ? mcp.connect(name).pipe(Effect.catch(() => Effect.void))
                 : mcp.disconnect(name).pipe(Effect.catch(() => Effect.void))
+              // The live switch is not the whole answer: without the file, a restart turns the server back on.
+              yield* Effect.promise(() => ExtensionHost.setEnabled(name, ctx.payload.enabled))
               const server = (yield* mcp.servers()).find((item) => item.name === name)
               return server?.status
             }),

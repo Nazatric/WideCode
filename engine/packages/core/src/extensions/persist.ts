@@ -93,3 +93,22 @@ export function withoutEntry(info: Record<string, unknown>, name: string): Recor
   // An empty `mcp` object is noise in a file a person may open and read.
   return Object.keys(mcp).length === 0 ? (({ mcp: _removed, ...rest }) => rest)(info) : { ...info, mcp }
 }
+
+/**
+ * The document a "switched off" toggle leaves behind.
+ *
+ * The engine skips an MCP entry whose config says `disabled: true`. Writing that flag is what makes "off" mean off after
+ * a restart: a toggle that only disconnected the live connection would come back on by itself the next time the phone
+ * started, which is the same broken promise as an install that forgets.
+ */
+export function withEnabled(info: Record<string, unknown>, name: string, enabled: boolean): Record<string, unknown> {
+  const mcp = info.mcp
+  if (typeof mcp !== "object" || mcp === null || Array.isArray(mcp)) return info
+  const entries = mcp as Record<string, unknown>
+  const entry = entries[name]
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return info
+  const next = { ...(entry as Record<string, unknown>) }
+  if (enabled) delete next.disabled
+  else next.disabled = true
+  return { ...info, mcp: { ...entries, [name]: next } }
+}

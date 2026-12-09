@@ -74,3 +74,24 @@ describe("ExtensionPersist.withEntry / withoutEntry", () => {
     expect(ExtensionPersist.withoutEntry({ theme: "dark" }, "a")).toEqual({ theme: "dark" })
   })
 })
+
+describe("ExtensionPersist.withEnabled", () => {
+  const config = { type: "remote", url: "https://mcp.example.com/mcp" } as const
+
+  test("switching off writes the flag the engine actually reads", () => {
+    expect(ExtensionPersist.withEnabled({ mcp: { a: config } }, "a", false)).toEqual({
+      mcp: { a: { ...config, disabled: true } },
+    })
+  })
+
+  test("switching back on removes the flag rather than writing false", () => {
+    expect(ExtensionPersist.withEnabled({ mcp: { a: { ...config, disabled: true } } }, "a", true)).toEqual({
+      mcp: { a: config },
+    })
+  })
+
+  test("a name the document does not have changes nothing", () => {
+    const info = { mcp: { a: config } }
+    expect(ExtensionPersist.withEnabled(info, "b", false)).toEqual(info)
+  })
+})

@@ -418,7 +418,13 @@ release notes say to uninstall first.
 
 `v1.0.0` installed and set up for the first time on real phones, and the report was three critical failures plus six UI
 faults. All nine are fixed on `arena/aa64e7a7-widecode`; the three critical ones are now proved against a **running
-engine** in CI rather than against a mock. Notes for the release live in `docs/releases/v1.0.1.md`.
+engine** in CI rather than against a mock.
+
+**Released:** [`v1.0.1`](https://github.com/Nazatric/WideCode/releases/tag/v1.0.1), run
+[`48481721204`](https://github.com/Nazatric/WideCode/actions/runs/48481721204), all four jobs green. Assets:
+`widecode-v1.0.1.apk` 14,167,637 B (`sha256:e4f65ab5…d98756`, keystore-signed, `apksigner verify` clean),
+`widecode-engine-linux-arm64` 241,159,160 B (`sha256:3aa0f22d…d05339`, stamped `1.0.1`), and its `.sha256`. Version
+`1.0.1` / `versionCode 101`. Notes: `docs/releases/v1.0.1.md`.
 
 ### 1. "The engine did not return the new session" (chat, all models, Build and Plan)
 

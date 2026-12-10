@@ -41,7 +41,7 @@ class ProotCommand(private val paths: RuntimePaths, private val prefs: Prefs, pr
             "--bind=${File(paths.rootfs, "tmp")}:/dev/shm",
         )
         // The phone's shared storage, when the chosen mode and Android's All-Files switch both allow it.
-        if (context != null) cmd += PhoneFiles.binds(context)
+        if (context != null) cmd += PhoneFiles.binds(context, paths.rootfs)
         val guestEnv = linkedMapOf(
             "HOME" to "/root",
             "USER" to "root",
@@ -55,7 +55,7 @@ class ProotCommand(private val paths: RuntimePaths, private val prefs: Prefs, pr
             "NODE_EXTRA_CA_CERTS" to "/etc/ssl/certs/ca-certificates.crt",
             "DEBIAN_FRONTEND" to "noninteractive",
             "TZ" to timeZone(),
-        ).apply { putAll(PhoneFiles.env()); putAll(extraEnv) }
+        ).apply { putAll(PhoneFiles.env(context)); putAll(extraEnv) }
         cmd += "/usr/bin/env"
         cmd += "-i"
         guestEnv.forEach { (k, v) -> cmd += "$k=$v" }

@@ -95,6 +95,9 @@ fun ConnectorsScreen(nav: Nav) {
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var add by remember { mutableStateOf(false) }
+    // Why a switch went back to off, per connector: the row is where a person just tapped, so the reason belongs there
+    // and not only in a toast that a sheet or a scroll can hide.
+    var failures by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     suspend fun load() {
         if (loading) return
         loading = true
@@ -144,7 +147,7 @@ fun ConnectorsScreen(nav: Nav) {
                         s.forEach { (name, v) ->
                             val st = (v as? JsonObject)?.str("status") ?: "unknown"
                             val on = st == "connected"
-                            val subtitle = listOfNotNull(
+                            val subtitle = failures[name] ?: listOfNotNull(
                                 (v as? JsonObject)?.str("error") ?: st.replace('_', ' '),
                                 ConnectorSecrets.summary(name),
                             ).joinToString(" · ")
@@ -153,14 +156,27 @@ fun ConnectorsScreen(nav: Nav) {
                                     // Through the extension API when the engine knows this server: that is what writes the
                                     // switch into opencode.jsonc, so "off" survives a restart instead of coming back on.
                                     scope.launch {
+                                        failures = failures - name
                                         val known = Extensions.installed.value.firstOrNull { it.kind == "mcp" && it.name == name }
                                         runCatching {
+                                            // The phone connector is this app's own bridge: it owns the socket and the
+                                            // token, so switching it on has to write that entry before the engine is
+                                            // asked to dial it. Without this the engine dialled a port nobody bound.
+                                            if (name == app.ocmobile.data.PhoneBridge.NAME) {
+                                                Graph.prefs.phoneTools = want
+                                                app.ocmobile.data.PhoneBridge.start()
+                                                runCatching { app.ocmobile.data.PhoneBridge.register() }
+                                            }
                                             if (known != null) Extensions.toggle(known.id, want)
                                             else if (want) Graph.api.mcpConnect(name) else Graph.api.mcpDisconnect(name)
                                             // A connector with saved secrets is started by handing them over again: the
                                             // engine's config does not carry them, so a plain connect would start it bare.
                                             if (want) ConnectorSecrets.connect(name)
-                                        }.onFailure { Graph.chats.toasts.tryEmit(it.message ?: "Could not switch $name") }
+                                        }.onFailure {
+                                            val reason = it.message?.takeIf { m -> m.isNotBlank() } ?: "Could not switch $name"
+                                            failures = failures + (name to reason)
+                                            Graph.chats.toasts.tryEmit(reason)
+                                        }
                                         load()
                                     }
                                 }

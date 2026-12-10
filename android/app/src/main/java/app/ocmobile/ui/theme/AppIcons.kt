@@ -12,14 +12,13 @@ class AppIcon(val id: String, val label: String, val component: String, val bg: 
 object AppIcons {
     val all = listOf(
     // for the interface looks
-    // WideCode: winter and plain, on black and on white
-    AppIcon("look_cloud", "WideCode · winter", "app.ocmobile.IconLookCloud", Color(0xFF000000), R.drawable.ic_fg_look_cloud_winter),
-    AppIcon("cloud_light_winter", "WideCode · winter light", "app.ocmobile.IconCloudLightWinter", Color(0xFFF4F5F7), R.drawable.ic_fg_cloud_light_winter),
-    AppIcon("cloud_dark", "WideCode", "app.ocmobile.IconCloudDark", Color(0xFF000000), R.drawable.ic_fg_look_cloud),
-    AppIcon("cloud_light", "WideCode · light", "app.ocmobile.IconCloudLight", Color(0xFFF4F5F7), R.drawable.ic_fg_cloud_light),
+    // WideCode: the mark on black and on white. The cloud and its winter hats are gone from the launcher; the ids
+    // stay because they name manifest aliases, and an app that cannot find its own entry point does not start.
+    AppIcon("look_cloud", "WideCode", "app.ocmobile.IconLookCloud", Color(0xFF0B0B0C), R.drawable.ic_fg_widecode),
+    AppIcon("cloud_light", "WideCode · light", "app.ocmobile.IconCloudLight", Color(0xFFF4F5F7), R.drawable.ic_fg_widecode),
     AppIcon("look_claude", "Alternative Claude", "app.ocmobile.IconLookClaude", Color(0xFFD97757), R.drawable.ic_fg_look_claude),
-    AppIcon("look_terminal", "OpenCode · Terminal", "app.ocmobile.IconLookTerminal", Color(0xFF0A0A0A), R.drawable.ic_fg_look_terminal),
-    AppIcon("look_desktop", "OpenCode · Desktop", "app.ocmobile.IconLookDesktop", Color(0xFF1E1E1E), R.drawable.ic_fg_look_desktop),
+    AppIcon("look_terminal", "WideCode · Terminal", "app.ocmobile.IconLookTerminal", Color(0xFF0A0A0A), R.drawable.ic_fg_look_terminal),
+    AppIcon("look_desktop", "WideCode · Desktop", "app.ocmobile.IconLookDesktop", Color(0xFF1E1E1E), R.drawable.ic_fg_look_desktop),
     AppIcon("look_hairline", "Hairline", "app.ocmobile.IconLookHairline", Color(0xFF000000), R.drawable.ic_fg_look_hairline),
     AppIcon("look_chatgpt", "ChatGPT", "app.ocmobile.IconLookChatgpt", Color(0xFF000000), R.drawable.ic_fg_look_chatgpt),
     AppIcon("look_kimi", "Kimi", "app.ocmobile.IconLookKimi", Color(0xFF111111), R.drawable.ic_fg_look_kimi),

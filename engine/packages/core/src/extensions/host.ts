@@ -87,8 +87,16 @@ async function update(apply: (info: Record<string, unknown>) => Record<string, u
     if (document.type === "unreadable")
       return `opencode.jsonc could not be read (${document.reason}), so this entry lasts until the engine restarts`
     const next = apply(document.info)
-    await fs.mkdir(path.dirname(file), { recursive: true })
-    await fs.writeFile(file, `${JSON.stringify(next, null, 2)}\n`, "utf8")
+    // A config file that cannot be written is a sentence, not a failed install: the entry is already live in this
+    // process, and on a phone the directory can genuinely be missing or read-only (HOME pointing nowhere is exactly
+    // how this reached a real device: the whole approval died with a 500 and nothing said why).
+    try {
+      await fs.mkdir(path.dirname(file), { recursive: true })
+      await fs.writeFile(file, `${JSON.stringify(next, null, 2)}\n`, "utf8")
+    } catch (error) {
+      const reason = error instanceof Error ? (error as NodeJS.ErrnoException).code ?? error.message : String(error)
+      return `${path.basename(file)} could not be written (${reason}), so this lasts until the engine restarts`
+    }
     return done
   }
   return "kept for this session only"
@@ -140,6 +148,12 @@ export const makeHandler = Effect.fn("Extensions.makeHandler")(function* () {
           return
         }
         const repository = plan.repository
+        if (!repository && plan.config === undefined) {
+          // Nothing to run and nothing to write: the app owns this one (the phone's bridge). Approving it is the
+          // person saying "yes", not the engine installing anything.
+          yield* progress("Using the app's own bridge")
+          return
+        }
         if (!repository) return yield* Effect.fail(new Error("this plan has neither an entry nor a checkout"))
         yield* progress("Cloning the repository")
         yield* Effect.promise(() => fs.rm(repository.directory, { recursive: true, force: true }))

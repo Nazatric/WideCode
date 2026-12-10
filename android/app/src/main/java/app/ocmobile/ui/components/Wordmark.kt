@@ -26,19 +26,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import app.ocmobile.ui.theme.Oc
 
-/** The pixel "widecode" wordmark: "wide" dimmer, "code" brighter; the lower part of the letters a little darker. */
+/**
+ * The pixel "widecode" wordmark: "wide" dimmer, "code" brighter; the lower part of the letters a little darker.
+ *
+ * Five columns wide, not four. In four the letters are two vertical strokes and a base, and `w` came out looking exactly
+ * like a `v` — the sign-in screen and the terminal header both read "videcode". The middle of a `w` is the whole letter,
+ * so it needs the column: two strokes, a middle that rises, and the notch underneath.
+ */
 private val glyphs = mapOf(
-    'o' to listOf("....", "XXXX", "X..X", "X..X", "X..X", "XXXX", "....", "...."),
-    'e' to listOf("....", "XXXX", "X..X", "XXXX", "X...", "XXXX", "....", "...."),
-    'c' to listOf("....", "XXXX", "X...", "X...", "X...", "XXXX", "....", "...."),
-    'd' to listOf("...X", "...X", "XXXX", "X..X", "X..X", "XXXX", "....", "...."),
-    'w' to listOf("....", "X..X", "X..X", "X..X", "XXXX", ".XX.", "....", "...."),
-    'i' to listOf(".XX.", "....", ".XX.", ".XX.", ".XX.", ".XX.", "....", "...."),
-    'k' to listOf("....", "X..X", "X.X.", "XX..", "X.X.", "X..X", "....", "...."),
+    'o' to listOf(".....", ".XXX.", "X...X", "X...X", "X...X", ".XXX.", ".....", "....."),
+    'e' to listOf(".....", "XXXX.", "X....", "XXXX.", "X....", "XXXX.", ".....", "....."),
+    'c' to listOf(".....", ".XXX.", "X....", "X....", "X....", ".XXX.", ".....", "....."),
+    'd' to listOf(".....", "....X", "....X", ".XXXX", "X...X", ".XXXX", ".....", "....."),
+    'w' to listOf(".....", "X...X", "X...X", "X.X.X", "X.X.X", ".X.X.", ".....", "....."),
+    'i' to listOf(".....", "..X..", ".....", "..X..", "..X..", "..X..", ".....", "....."),
+    'k' to listOf(".....", "X...X", "X..X.", "XXX..", "X..X.", "X...X", ".....", "....."),
 )
 
 private const val WORD = "widecode"
-private const val COLS = WORD.length * 4 + (WORD.length - 1)
+private const val GLYPH = 5
+private const val COLS = WORD.length * GLYPH + (WORD.length - 1)
 private const val ROWS = 8
 
 private val eggMs = intArrayOf(900, 700, 1100, 800, 900)
@@ -88,9 +95,9 @@ fun PixelWordmark(modifier: Modifier = Modifier, animate: Boolean = true, eggs: 
         val e = enter.value
         WORD.forEachIndexed { li, ch ->
             val g = glyphs.getValue(ch)
-            val x0 = li * 5
+            val x0 = li * (GLYPH + 1)
             val tone = if (li < 4) dim else bright
-            for (r in 0 until ROWS) for (k in 0 until 4) {
+            for (r in 0 until ROWS) for (k in 0 until GLYPH) {
                 if (g[r].getOrNull(k) != 'X') continue
                 val col = x0 + k
                 // entry: cells "gather" in a wave from left to right with a slight overshoot

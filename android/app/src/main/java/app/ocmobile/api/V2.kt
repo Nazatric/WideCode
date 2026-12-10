@@ -78,6 +78,18 @@ object V2 {
         else -> emptyList()
     }
 
+    /**
+     * One object, however the engine wraps it.
+     *
+     * Every v2 route that returns a single thing wraps it as `{data: {...}}` — creating a session, forking one,
+     * fetching one, the default model. [rows] only ever unwrapped a `data` *array*, so all of those read as empty and
+     * the caller said "The engine did not return the new session": the first message anyone sent, on every device.
+     */
+    fun row(el: JsonElement?): JsonObject? = when (el) {
+        is JsonObject -> (el["data"] as? JsonObject) ?: el.takeIf { it["_tag"] == null && it.isNotEmpty() }
+        else -> null
+    }
+
     fun sessions(el: JsonElement?): List<Session> = rows(el).map(::session).filter { it.id.isNotEmpty() }
 
     // ---------- messages ----------

@@ -125,7 +125,7 @@ internal fun LookPreview(l: Look) {
     Box(Modifier.fillMaxWidth().height(132.dp).clip(r(14.dp)).background(p.bg).padding(9.dp)) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Column {
-                Txt(if (l.id == "terminal") "opencode" else "OpenCode", size = 14.sp, color = p.text, family = head, weight = if (l.id == "terminal") FontWeight.Bold else null)
+                Txt(if (l.id == "terminal") "widecode" else "WideCode", size = 14.sp, color = p.text, family = head, weight = if (l.id == "terminal") FontWeight.Bold else null)
                 Spacer(Modifier.height(6.dp))
                 val msg = "make it blue"
                 when (l.user) {

@@ -29,10 +29,13 @@ describe("Extensions.Plan", () => {
     expect(plan.notes[0]).toContain("nothing is installed")
   })
 
-  test("the built-in phone server is the app's own bridge", () => {
+  test("the built-in phone server writes no entry, because the app writes the one that works", () => {
     const plan = Extensions.Plan.planMcp(parse("builtin:phone"))
-    expect(plan.config).toEqual({ type: "remote", url: `http://127.0.0.1:${Extensions.Plan.BUILTIN_PHONE_PORT}/mcp` })
+    // The app binds the socket on its own port and locks it with a token it generates; a plan cannot know either, and
+    // a wrong entry is worse than none: it replaces a working one with a connection the engine refuses.
+    expect(plan.config).toBeUndefined()
     expect(plan.steps).toEqual([])
+    expect(plan.notes[0]).toContain("registers it as `phone`")
   })
 
   test("a repository is cloned and resolves its own entry point, because only the checkout knows it", () => {

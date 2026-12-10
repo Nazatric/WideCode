@@ -154,6 +154,28 @@ fun DiscoverScreen(nav: Nav) {
         )
     }
 
+    /**
+     * The same ask, for a sheet that stays open: the sheet wants to show the wait and the reason itself.
+     *
+     * `ask` above hands its failure to the global toast, which a sheet drawn over the screen can hide — and a button
+     * that looks like it did nothing is exactly what "Add MCP does nothing" looked like.
+     */
+    fun askFrom(source: String, k: String?, name: String?, onDone: (String?) -> Unit) {
+        scope.launch {
+            val error = runCatching { Extensions.request(source, k, name) }
+                .fold(
+                    onSuccess = { record ->
+                        Graph.chats.toasts.tryEmit(
+                            if (record.pending) "${record.name} is waiting for your Allow" else "${record.name}: ${record.state}",
+                        )
+                        null
+                    },
+                    onFailure = { Extensions.describe(it) },
+                )
+            onDone(error)
+        }
+    }
+
     fun searchSkills(q: String) {
         if (skillBusy) return
         skillBusy = true
@@ -397,9 +419,13 @@ fun DiscoverScreen(nav: Nav) {
         ask(source, k)
     }
     detail?.let { entry ->
-        EntrySheet(entry, { detail = null }) {
-            detail = null
-            ask(entry.source, entry.kind, entry.name)
+        val here = Extensions.installed.collectAsState().value.any { it.name == entry.name && it.kind == entry.kind }
+        EntrySheet(entry, here, { detail = null }) { done ->
+            askFrom(entry.source, entry.kind, entry.name) { error ->
+                // Parked means the Allow card is now on the screen behind this sheet, so get out of its way.
+                if (error == null) detail = null
+                done(error)
+            }
         }
     }
     remove?.let { e ->
@@ -560,12 +586,14 @@ private fun SearchPill(value: String, onChange: (String) -> Unit, modifier: Modi
 
 /** One catalog entry in full: what it does, what it needs, and what it will be allowed to do. */
 @Composable
-private fun EntrySheet(entry: CatalogEntry, onDismiss: () -> Unit, onAdd: () -> Unit) {
+private fun EntrySheet(entry: CatalogEntry, installed: Boolean, onDismiss: () -> Unit, onAdd: ((String?) -> Unit) -> Unit) {
     val c = Oc.c
     val scope = rememberCoroutineScope()
     var preview by remember { mutableStateOf<app.ocmobile.data.SkillPreview?>(null) }
     var previewBusy by remember { mutableStateOf(false) }
     var previewError by remember { mutableStateOf<String?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var addError by remember { mutableStateOf<String?>(null) }
     OcSheet(onDismiss, title = entry.name) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp),
@@ -624,7 +652,25 @@ private fun EntrySheet(entry: CatalogEntry, onDismiss: () -> Unit, onAdd: () -> 
                     )
                 }
             }
-            Pill("Add ${entry.kind.uppercase()}", onAdd, Modifier.fillMaxWidth())
+            addError?.let { Txt(it, size = 13.sp, color = c.danger, lineHeight = 18.sp) }
+            Pill(
+                text = when {
+                    adding -> "Asking…"
+                    installed -> "Installed"
+                    else -> "Add ${entry.kind.uppercase()}"
+                },
+                onClick = {
+                    adding = true
+                    addError = null
+                    onAdd { error ->
+                        adding = false
+                        addError = error
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !adding && !installed,
+                icon = if (installed) Ic.Check else null,
+            )
         }
     }
 }

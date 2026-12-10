@@ -39,7 +39,7 @@ object PhoneFiles {
         READ(
             "read",
             "Read & copy",
-            "The agent can read anything on the phone and copy it into the workspace. Writing over your files still asks every time.",
+            "The agent can read anything on the phone and copy it into the workspace. Its file tools ask before every write, so it cannot change a file without a tap.",
         ),
         FULL(
             "full",
@@ -76,31 +76,56 @@ object PhoneFiles {
     }
 
     /**
-     * The PRoot bind for the phone's storage: only when the mode needs it and Android has allowed it, and read-only
-     * where PRoot can express that, so a mode is not the only thing standing between a bug and someone's photos.
+     * The PRoot bind for the phone's storage: only when the mode needs it and Android has allowed it.
+     *
+     * PRoot has no read-only bind — its `!` suffix only says "do not dereference a symlink at the guest path", which
+     * this code used to (wrongly) present as read-only. So the mount is the same in both modes and the difference is
+     * enforced by the engine's file tools, which ask before every write under Read & copy. That is a guardrail around
+     * the agent, not a lock on the filesystem: saying so is better than a mode that looks like one.
      */
-    fun binds(ctx: Context): List<String> {
+    fun binds(ctx: Context, rootfs: File? = null): List<String> {
         val mode = mode()
         if (mode == Mode.WORKSPACE) return emptyList()
         if (!granted(ctx)) return emptyList()
         val root = root() ?: return emptyList()
-        // `!` after the guest path is PRoot's read-only bind.
-        return listOf(if (mode == Mode.FULL) "--bind=${root.path}:$GUEST" else "--bind=${root.path}:$GUEST!")
+        // PRoot refuses a bind whose guest path is missing, and nothing created /mnt/phone: the mount failed and the
+        // mode looked like a switch that did nothing. Create the empty mount point inside the rootfs first.
+        if (rootfs != null) runCatching { File(rootfs, GUEST.trimStart('/')).mkdirs() }
+        return listOf("--bind=${root.path}:$GUEST")
     }
 
-    /** What the engine is told at start: the mode, plus where the phone's storage is mounted. */
-    fun env(): Map<String, String> = buildMap {
+    /**
+     * What the engine is told at start: the mode, plus where the phone's storage is mounted.
+     *
+     * The root is only announced when the bind will actually exist. Telling the engine about /mnt/phone while the
+     * permission is missing hands it a directory that is not there, and "file not found" is a worse answer than "this
+     * mode reads nothing".
+     */
+    fun env(ctx: Context?): Map<String, String> = buildMap {
         put("WIDECODE_EXTERNAL_ACCESS", mode().key)
-        put("WIDECODE_EXTERNAL_ROOT", GUEST)
+        if (mode() != Mode.WORKSPACE && ctx != null && granted(ctx) && root() != null) put("WIDECODE_EXTERNAL_ROOT", GUEST)
     }
 
-    /** The line under the mode cards in settings. */
+    /**
+     * The line under the permission switch.
+     *
+     * Granting the Android switch does not change the mode, and the mode is what decides whether anything is mounted —
+     * so "granted" alone used to still read "Nothing on the phone is visible to the agent", which is true and useless:
+     * the person had just done the thing the screen asked for and the screen said it made no difference.
+     */
     fun status(ctx: Context): String {
         val mode = mode()
-        if (mode == Mode.WORKSPACE) return "Nothing on the phone is visible to the agent."
-        if (!granted(ctx)) return "Android has not allowed All-Files Access yet: tap to open the switch."
-        val root = root()
-        if (root == null) return "This phone has no shared storage mounted."
-        return "Visible at $GUEST${if (mode == Mode.FULL) "" else " (read only)"}."
+        val allowed = granted(ctx)
+        if (mode == Mode.WORKSPACE) {
+            return if (allowed)
+                "All-Files Access is granted. The mode above still keeps $GUEST empty: pick Read & copy or Full access to use it."
+            else "Nothing on the phone is visible to the agent."
+        }
+        if (!allowed) return "Android has not allowed All-Files Access yet: tap to open the switch."
+        val root = root() ?: return "This phone has no shared storage mounted."
+        return when (mode) {
+            Mode.FULL -> "Full access to $GUEST: the agent can read and change files there."
+            else -> "The agent can read and copy from $GUEST (read only)."
+        }
     }
 }

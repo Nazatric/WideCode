@@ -61,6 +61,8 @@ fun FilesScreen(nav: Nav) {
     var mode by remember { mutableStateOf(PhoneFiles.mode()) }
     var granted by remember { mutableStateOf(PhoneFiles.granted(ctx)) }
     var reload by remember { mutableIntStateOf(0) }
+    // The mount is fixed when the engine starts, so a change here is a promise for the next start, not a live switch.
+    var applyNext by remember { mutableStateOf(false) }
 
     // Coming back from Android's settings: re-read the switch, and re-read the mode in case it was changed there.
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -87,6 +89,7 @@ fun FilesScreen(nav: Nav) {
                     ModeCard(m, chosen = m == mode) {
                         mode = m
                         PhoneFiles.set(m)
+                        applyNext = true
                         if (m != PhoneFiles.Mode.WORKSPACE && !granted) {
                             runCatching { PhoneFiles.requestIntent(ctx)?.let { ask.launch(it) } }
                         }
@@ -121,12 +124,22 @@ fun FilesScreen(nav: Nav) {
                         SmallButton("Reopen the switch", onClick = {
                             runCatching { PhoneFiles.requestIntent(ctx)?.let { ask.launch(it) } }
                         })
-                        SmallButton("Restart engine", onClick = {
-                            Graph.runtime.stopServer()
-                            Graph.runtime.startServer()
-                            Graph.chats.toasts.tryEmit("Restarting: the phone's storage is remounted")
-                        })
                     }
+                }
+                // The PRoot bind is built when the engine process is built, so a new mode takes effect on the next
+                // start. Saying that once, with the button that does it, is the difference between "nothing happened"
+                // and "this is when it happens".
+                if (applyNext) {
+                    Txt(
+                        "${PhoneFiles.GUEST} is mounted when the engine starts: restart it once to apply this mode. Open chats are closed by the restart.",
+                        size = 13.sp, color = Oc.c.textDim, lineHeight = 18.sp,
+                    )
+                    SmallButton("Restart engine now", onClick = {
+                        applyNext = false
+                        Graph.runtime.stopServer()
+                        Graph.runtime.startServer()
+                        Graph.chats.toasts.tryEmit("Restarting: the phone's storage is remounted")
+                    })
                 }
             }
 
@@ -137,7 +150,7 @@ fun FilesScreen(nav: Nav) {
                     size = 14.sp, color = c.textDim, lineHeight = 20.sp,
                 )
                 Txt(
-                    "In \"Read & copy\" that mount is read-only, and the engine refuses writes to it: changing a file on your phone goes through the same Allow/Deny card as anything else.",
+                    "In \"Read & copy\" the agent's file tools ask before every write, and the answer is never remembered for a path on your phone: changing one of your files always goes through the Allow/Deny card. A shell command the agent runs is not covered by that card — the mode guards the agent, it does not lock the filesystem.",
                     size = 14.sp, color = c.textDim, lineHeight = 20.sp,
                 )
             }

@@ -81,7 +81,7 @@ fun SettingsScreen(nav: Nav, onMenu: () -> Unit) {
     val hasGo = providers.any { it.id == "opencode-go" }
     val modelLabel = Graph.catalog.selectedLabel()
     val serverText = when (rt) {
-        is RuntimeState.Running -> "Running · OpenCode ${(rt as RuntimeState.Running).version}"
+        is RuntimeState.Running -> runningLine(rt)
         is RuntimeState.Starting -> "Starting…"
         is RuntimeState.Crashed -> "Crashed"
         else -> "Stopped"
@@ -94,7 +94,7 @@ fun SettingsScreen(nav: Nav, onMenu: () -> Unit) {
             if (Oc.look.id == "messenger") Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Avatar(96.dp) { nav.push(Route.Profile) }
                 Spacer(Modifier.height(12.dp))
-                Txt(prefs.userName.ifBlank { "OpenCode" }, size = 22.sp, weight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                Txt(prefs.userName.ifBlank { "WideCode" }, size = 22.sp, weight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 Txt(if (hasGo) "OpenCode Go" else "free models", size = 14.sp, color = c.link, modifier = Modifier.padding(top = 2.dp))
             } else Row(
                 Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(Oc.round(22.dp)).border(1.dp, c.border, Oc.round(22.dp))
@@ -105,7 +105,7 @@ fun SettingsScreen(nav: Nav, onMenu: () -> Unit) {
                 app.ocmobile.ui.screens.Avatar(48.dp) { nav.push(Route.Profile) }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Txt(prefs.userName.ifBlank { "OpenCode" }, size = 19.sp)
+                    Txt(prefs.userName.ifBlank { "WideCode" }, size = 19.sp)
                     Txt(
                         when (prefs.signedIn) { "github" -> "Signed in with GitHub"; "google" -> "Signed in with Google"; "email" -> "Signed in with email"; "key" -> "Using an API key"; else -> "Not signed in" },
                         size = 14.sp, color = c.textDim, modifier = Modifier.padding(top = 2.dp),
@@ -177,7 +177,7 @@ fun SettingsScreen(nav: Nav, onMenu: () -> Unit) {
                     }
                     Txt("Language of the app's own words. The agent answers in the language you write to it.", Modifier.padding(horizontal = 24.dp, vertical = 16.dp), size = 14.sp, color = c.textDim, lineHeight = 20.sp)
                 }
-                SettingsRow("Sounds", subtitle = "Sent, done, the mascot", icon = Ic.Volume, trailing = { OcSwitch(prefs.sounds) { prefs.sounds = it; if (it) app.ocmobile.data.Sounds.play(app.ocmobile.data.Sounds.S.Done) } })
+                SettingsRow("Sounds", subtitle = "Sent, done, finished", icon = Ic.Volume, trailing = { OcSwitch(prefs.sounds) { prefs.sounds = it; if (it) app.ocmobile.data.Sounds.play(app.ocmobile.data.Sounds.S.Done) } })
                 SettingsRow("Progress on lock screen", subtitle = "What the agent is doing, with Allow / Deny buttons", icon = Ic.ListCheck, trailing = { OcSwitch(prefs.liveNotify) { prefs.liveNotify = it } })
                 SettingsRow("Cost before sending", subtitle = "A hint under the message field", icon = Ic.Dollar, trailing = { OcSwitch(prefs.costHint) { prefs.costHint = it } })
                 SettingsRow("Notifications", icon = Ic.Bell, onClick = {
@@ -282,7 +282,7 @@ fun OcSettingsScreen(nav: Nav) {
             SettingsGroup {
                 SettingsRow("Providers", subtitle = "Sign-ins, API keys, your own server (Ollama, vLLM)", icon = Ic.Key, onClick = { nav.push(Route.Providers) })
                 SettingsRow("Local server", subtitle = when (rt) {
-                    is RuntimeState.Running -> "Running · OpenCode ${(rt as RuntimeState.Running).version}"
+                    is RuntimeState.Running -> runningLine(rt)
                     is RuntimeState.Starting -> "Starting…"; is RuntimeState.Crashed -> "Restarting…"; else -> "Stopped"
                 }, icon = Ic.Server, onClick = { nav.push(Route.Server) })
                 SettingsRow("Config (opencode.json)", icon = Ic.Code, onClick = { nav.push(Route.ConfigEditor) })
@@ -485,3 +485,17 @@ private val TEXT_SIZES = listOf(
     Triple("smaller", "Smaller", null), Triple("small", "Small", null), Triple("medium", "Medium", null),
     Triple("large", "Large", null), Triple("larger", "Larger", null), Triple("largest", "Largest", null),
 )
+
+/**
+ * The line under "OpenCode" in Settings: which build of WideCode is running, and the protocol the engine speaks.
+ *
+ * It used to print the engine's own version, which on a device read `Running · OpenCode 0.0.0-detached-91` — a build
+ * number for a repository nobody is running. The app's version is the one a person can match to a release; the
+ * engine's is kept beside it only when it says something different.
+ */
+private fun runningLine(rt: RuntimeState): String {
+    val engine = (rt as RuntimeState.Running).version
+    val app = app.ocmobile.BuildConfig.VERSION_NAME
+    return "Running · WideCode $app · OpenCode v2" +
+        if (engine.isNotBlank() && engine != app) " · engine $engine" else ""
+}

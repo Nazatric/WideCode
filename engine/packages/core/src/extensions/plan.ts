@@ -108,14 +108,17 @@ export function planMcp(source: Source, options: McpOptions = {}): InstallPlan {
   }
 
   if (source.kind === "builtin") {
-    // The phone MCP is shipped inside the app; the engine reaches it over a socket the app opens
-    const config: Mcp.ServerConfig = { type: "remote", url: `http://127.0.0.1:${BUILTIN_PHONE_PORT}/mcp` }
+    // The phone's own bridge is shipped inside the app, which runs it on a loopback socket locked by a random token and
+    // writes that entry itself. So there is nothing here to install and nothing to write: a URL invented here could
+    // only be wrong — a fixed port, no token — and installing it replaced a working entry with one the engine then
+    // refuses to connect to.
     return {
       ...base,
-      config,
       requirements: [],
       steps: [],
-      notes: ["Built into WideCode: it is the bridge that lets the agent use the phone itself."],
+      notes: [
+        "Built into WideCode: the app runs the bridge and registers it as `phone`. Switch it on under Connectors to use it.",
+      ],
     }
   }
 
@@ -159,7 +162,8 @@ export function planMcp(source: Source, options: McpOptions = {}): InstallPlan {
 }
 
 /** Port the Android app serves its built-in phone MCP on. */
-export const BUILTIN_PHONE_PORT = 41337
+/** Kept for the app's own default port: the engine never dials it, the app binds it. */
+export const BUILTIN_PHONE_PORT = 4097
 
 export type SkillScope = "global" | "project"
 

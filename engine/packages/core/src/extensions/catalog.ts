@@ -10,7 +10,13 @@ import type { AndroidPermission } from "./plan.js"
  * are known to work on an arm64 phone inside PRoot Ubuntu. Everything here is a *source string* — the same thing a
  * person can paste — so a catalog entry and a custom install go through exactly one code path.
  */
-export type Badge = "ARM64 Ready" | "PRoot Node/Python" | "Heavy · Needs JDK/Ghidra" | "Remote HTTP" | "x86-Only Warning"
+export type Badge =
+  | "ARM64 Ready"
+  | "PRoot Node/Python"
+  | "Heavy · Needs JDK/Ghidra"
+  | "Heavy · Needs Chromium/Node"
+  | "Remote HTTP"
+  | "x86-Only Warning"
 
 export interface McpEntry {
   readonly id: string
@@ -38,8 +44,21 @@ export interface SkillEntry {
 
 export type Entry = McpEntry | SkillEntry
 
-const mcp = (entry: Omit<McpEntry, "kind">): McpEntry => ({ ...entry, kind: "mcp" })
-const skill = (entry: Omit<SkillEntry, "kind">): SkillEntry => ({ ...entry, kind: "skill" })
+/**
+ * A badge says what an entry costs before someone taps Add, so it is read from the source and the requirements and
+ * never typed by hand: the hand-typed kind is how Playwright shipped wearing "Needs JDK/Ghidra" while it needed
+ * Chromium, and how every npm entry could claim "ARM64 Ready" while a desktop-only one said the same.
+ */
+const mcp = (entry: Omit<McpEntry, "kind" | "badges">): McpEntry => ({
+  ...entry,
+  kind: "mcp",
+  badges: badgesFor(entry.source, entry.requirements),
+})
+const skill = (entry: Omit<SkillEntry, "kind" | "badges">): SkillEntry => ({
+  ...entry,
+  kind: "skill",
+  badges: badgesFor(entry.source, []),
+})
 
 export const MCP: ReadonlyArray<McpEntry> = [
   mcp({
@@ -51,7 +70,6 @@ export const MCP: ReadonlyArray<McpEntry> = [
     source: "builtin:phone",
     requirements: [],
     permissions: ["notifications", "camera", "location", "all_files"],
-    badges: ["ARM64 Ready"],
   }),
   mcp({
     id: "rea",
@@ -61,7 +79,6 @@ export const MCP: ReadonlyArray<McpEntry> = [
     source: "npm:rea-agents",
     requirements: ["jadx", "apktool", "binwalk", "radare2"],
     permissions: [],
-    badges: ["ARM64 Ready", "PRoot Node/Python"],
     homepage: "https://github.com/morluto/rea",
   }),
   mcp({
@@ -72,7 +89,6 @@ export const MCP: ReadonlyArray<McpEntry> = [
     source: "github:LaurieWired/GhidraMCP",
     requirements: ["jdk", "ghidra", "python"],
     permissions: [],
-    badges: ["Heavy · Needs JDK/Ghidra", "PRoot Node/Python"],
     homepage: "https://github.com/LaurieWired/GhidraMCP",
   }),
   mcp({
@@ -83,7 +99,6 @@ export const MCP: ReadonlyArray<McpEntry> = [
     source: "github:bethington/ghidra-mcp",
     requirements: ["jdk", "ghidra", "python"],
     permissions: [],
-    badges: ["Heavy · Needs JDK/Ghidra", "PRoot Node/Python"],
     homepage: "https://github.com/bethington/ghidra-mcp",
   }),
   mcp({
@@ -94,7 +109,6 @@ export const MCP: ReadonlyArray<McpEntry> = [
     source: "npm:r2mcp",
     requirements: ["radare2", "node"],
     permissions: [],
-    badges: ["ARM64 Ready", "PRoot Node/Python"],
   }),
   mcp({
     id: "context7",
@@ -104,7 +118,6 @@ export const MCP: ReadonlyArray<McpEntry> = [
     source: "npm:@upstash/context7-mcp",
     requirements: ["node"],
     permissions: [],
-    badges: ["ARM64 Ready", "PRoot Node/Python"],
     homepage: "https://github.com/upstash/context7",
   }),
   mcp({
@@ -115,7 +128,6 @@ export const MCP: ReadonlyArray<McpEntry> = [
     source: "npm:@modelcontextprotocol/server-github",
     requirements: ["node"],
     permissions: [],
-    badges: ["ARM64 Ready", "PRoot Node/Python"],
     homepage: "https://github.com/modelcontextprotocol/servers",
   }),
   mcp({
@@ -126,7 +138,6 @@ export const MCP: ReadonlyArray<McpEntry> = [
     source: "npm:@modelcontextprotocol/server-filesystem",
     requirements: ["node"],
     permissions: [],
-    badges: ["ARM64 Ready", "PRoot Node/Python"],
     homepage: "https://github.com/modelcontextprotocol/servers",
   }),
   mcp({
@@ -137,7 +148,6 @@ export const MCP: ReadonlyArray<McpEntry> = [
     source: "pypi:mcp-server-fetch",
     requirements: ["python"],
     permissions: [],
-    badges: ["ARM64 Ready", "PRoot Node/Python"],
     homepage: "https://github.com/modelcontextprotocol/servers",
   }),
   mcp({
@@ -148,7 +158,6 @@ export const MCP: ReadonlyArray<McpEntry> = [
     source: "pypi:mcp-server-sqlite",
     requirements: ["python", "sqlite"],
     permissions: [],
-    badges: ["ARM64 Ready", "PRoot Node/Python"],
     homepage: "https://github.com/modelcontextprotocol/servers",
   }),
   mcp({
@@ -157,9 +166,8 @@ export const MCP: ReadonlyArray<McpEntry> = [
     description: "Drives a Chromium the agent controls: click through a page, take a screenshot, check a flow.",
     category: "web",
     source: "npm:@playwright/mcp",
-    requirements: ["node"],
+    requirements: ["node", "chromium"],
     permissions: [],
-    badges: ["Heavy · Needs JDK/Ghidra", "PRoot Node/Python"],
     homepage: "https://github.com/microsoft/playwright-mcp",
   }),
   mcp({
@@ -170,7 +178,6 @@ export const MCP: ReadonlyArray<McpEntry> = [
     source: "npm:@modelcontextprotocol/server-sequential-thinking",
     requirements: ["node"],
     permissions: [],
-    badges: ["ARM64 Ready", "PRoot Node/Python"],
     homepage: "https://github.com/modelcontextprotocol/servers",
   }),
 ]
@@ -182,7 +189,6 @@ export const SKILLS: ReadonlyArray<SkillEntry> = [
     description: "An 8 KB MIT skill that replaces a heavy reverse-engineering agent with fastest-path CLI workflows: jadx, apktool, binwalk, sqlite3, radare2, Ghidra.",
     category: "reverse-engineering",
     source: "github:aicodeking/leanrea",
-    badges: ["ARM64 Ready"],
     homepage: "https://github.com/aicodeking/leanrea",
   }),
   skill({
@@ -191,7 +197,6 @@ export const SKILLS: ReadonlyArray<SkillEntry> = [
     description: "Web, React, UI and performance skills from Vercel: how to build a page that stays fast.",
     category: "web",
     source: "github:vercel-labs/agent-skills",
-    badges: ["ARM64 Ready"],
     homepage: "https://github.com/vercel-labs/agent-skills",
   }),
   skill({
@@ -200,7 +205,6 @@ export const SKILLS: ReadonlyArray<SkillEntry> = [
     description: "Frontend design, documents and multi-step workflows from Anthropic's public skill set.",
     category: "design",
     source: "github:anthropics/skills",
-    badges: ["ARM64 Ready"],
     homepage: "https://github.com/anthropics/skills",
   }),
   skill({
@@ -209,7 +213,6 @@ export const SKILLS: ReadonlyArray<SkillEntry> = [
     description: "The community collection: small skills for everything from changelogs to slide decks.",
     category: "documents",
     source: "github:ComposioHQ/awesome-claude-skills",
-    badges: ["ARM64 Ready"],
     homepage: "https://github.com/ComposioHQ/awesome-claude-skills",
   }),
   skill({
@@ -218,7 +221,6 @@ export const SKILLS: ReadonlyArray<SkillEntry> = [
     description: "Review, autofix and security skills, laid out for OpenCode's skills index.",
     category: "code-review",
     source: "github:coderabbitai/skills",
-    badges: ["ARM64 Ready"],
     homepage: "https://github.com/coderabbitai/skills",
   }),
   skill({
@@ -227,7 +229,6 @@ export const SKILLS: ReadonlyArray<SkillEntry> = [
     description: "How to reach the phone through WideCode's Phone MCP: notifications, clipboard, camera, location, Downloads, share.",
     category: "phone",
     source: "builtin:phone",
-    badges: ["ARM64 Ready"],
   }),
   skill({
     id: "widecode-workspace",
@@ -235,7 +236,6 @@ export const SKILLS: ReadonlyArray<SkillEntry> = [
     description: "The workspace rules: where files live, when reading outside is allowed, how to copy something in safely.",
     category: "phone",
     source: "builtin:workspace",
-    badges: ["ARM64 Ready"],
   }),
   skill({
     id: "widecode-arm64-tools",
@@ -243,7 +243,6 @@ export const SKILLS: ReadonlyArray<SkillEntry> = [
     description: "What is installed inside Ubuntu on the phone and how to use it: uv/uvx, npx, jadx, apktool, radare2, Ghidra headless.",
     category: "reverse-engineering",
     source: "builtin:arm64-tools",
-    badges: ["ARM64 Ready"],
   }),
 ]
 
@@ -282,12 +281,15 @@ export function match(source: string): Entry | undefined {
  * They answer one question: will this work on this phone, and what will it cost.
  */
 export function badgesFor(source: string, requirements: ReadonlyArray<Requirement> = []): ReadonlyArray<Badge> {
-  const found: Array<Badge> = []
   const normal = source.trim().toLowerCase()
+  // A remote server does not run here at all, so what it needs locally is beside the point.
   if (normal.startsWith("http://") || normal.startsWith("https://")) return ["Remote HTTP"]
+  // Nothing in the catalog is x86-only yet; the badge exists for a source that turns out to be.
+  const found: Array<Badge> = ["ARM64 Ready"]
+  if (requirements.includes("chromium")) found.push("Heavy · Needs Chromium/Node")
   if (requirements.includes("ghidra") || requirements.includes("jdk")) found.push("Heavy · Needs JDK/Ghidra")
-  if (normal.startsWith("npm:") || normal.startsWith("pypi:") || normal.startsWith("github:")) found.push("PRoot Node/Python")
-  // nothing in the catalog is x86-only: a source gets the ready badge unless it asked for something that cannot run
-  if (found.length === 0) found.push("ARM64 Ready")
+  if (normal.startsWith("npm:") || normal.startsWith("pypi:") || normal.startsWith("github:")) {
+    found.push("PRoot Node/Python")
+  }
   return found
 }

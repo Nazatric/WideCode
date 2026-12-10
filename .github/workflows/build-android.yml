@@ -48,11 +48,28 @@ jobs:
       - name: install
         working-directory: engine
         run: bun install --frozen-lockfile
+      - name: read the app's version
+        id: version
+        run: |
+          set -euo pipefail
+          # One source of truth: the version the APK installs as is the version the engine reports in /api/info.
+          name=$(grep -oE 'versionName = "[^"]+"' android/app/build.gradle.kts | head -1 | sed -E 's/.*"(.*)"/\1/')
+          code=$(grep -oE 'versionCode = [0-9]+' android/app/build.gradle.kts | head -1 | awk '{print $3}')
+          test -n "$name"
+          test -n "$code"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "engine will report $name (Android versionCode $code)"
       - name: build the engine
         working-directory: engine/packages/cli
         env:
           # One target only: the app runs the engine in an arm64 Linux userland.
           OPENCODE_TARGET: linux-arm64
+          # Without these the build stamps `0.0.0-detached-<n>`, and Settings showed exactly that on a real phone.
+          # The channel stays off `latest` so the build keeps the preview path (no release notes embed) while the
+          # version is the release's own.
+          OPENCODE_VERSION: ${{ steps.version.outputs.name }}
+          OPENCODE_CHANNEL: widecode
         run: bun run script/build.ts --skip-web-ui
       - name: verify the artifact is an aarch64 Linux executable
         working-directory: engine/packages/cli
@@ -305,10 +322,124 @@ jobs:
           gradle --no-daemon --console=plain :app:assembleRelease > /tmp/r8-restore.log 2>&1 || true
           python3 "$GITHUB_WORKSPACE/.github/scripts/minify_report.py" /tmp/r8-usage.txt
 
+  # ---------- the real client against a real server ----------
+  # `v1.0.0` shipped with three broken screens that every unit test passed, because a unit test mocks the server and the
+  # server was the only thing disagreeing: `POST /api/session` answers `{data: {...}}` and the client read an array. So
+  # this job boots the engine on localhost and runs the app's own `OpenCodeApi` against it — no mocks, no fixtures.
+  live-engine:
+    name: engine / live API contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: install
+        working-directory: engine
+        run: bun install --frozen-lockfile
+      - name: read the app's version
+        id: version
+        run: |
+          set -euo pipefail
+          name=$(grep -oE 'versionName = "[^"]+"' android/app/build.gradle.kts | head -1 | sed -E 's/.*"(.*)"/\1/')
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: build a compiled engine for this runner
+        working-directory: engine/packages/cli
+        env:
+          OPENCODE_TARGET: linux-x64
+          OPENCODE_VERSION: ${{ steps.version.outputs.name }}
+          OPENCODE_CHANNEL: widecode
+        run: |
+          # The artifact the app downloads is built for arm64, which this runner cannot execute; the x64 build is the
+          # same code through the same bundler. If the bundler cannot run at all here, the contract test still boots the
+          # sources below — the API is what is under test, not the packer — and says so out loud.
+          if ! bun run script/build.ts --skip-web-ui; then
+            echo "::warning title=live contract::the compiled engine could not be built on this runner; falling back to the sources"
+          fi
+      - name: start the engine on localhost
+        run: |
+          set -euo pipefail
+          bin="$GITHUB_WORKSPACE/engine/packages/cli/dist/cli-linux-x64/bin/opencode"
+          if [ -x "$bin" ]; then
+            echo "running the compiled engine: $bin"
+            runner_cmd=("$bin")
+          else
+            echo "running the engine from source (packages/cli, bun)"
+            runner_cmd=(bun run src/index.ts)
+          fi
+          mkdir -p /tmp/oc-data/config /tmp/oc-data/data /tmp/oc-data/cache /tmp/oc-work
+          # A password is what makes the client send Basic auth, which is the part of the contract the app always uses.
+          echo "WIDECODE_LIVE_ENGINE_PASSWORD=contract-test" >> "$GITHUB_ENV"
+          echo "WIDECODE_LIVE_ENGINE_URL=http://127.0.0.1:4711" >> "$GITHUB_ENV"
+          cd "$GITHUB_WORKSPACE/engine/packages/cli"
+          XDG_CONFIG_HOME=/tmp/oc-data/config XDG_DATA_HOME=/tmp/oc-data/data XDG_CACHE_HOME=/tmp/oc-data/cache \
+            OPENCODE_SERVER_PASSWORD=contract-test \
+            nohup "${runner_cmd[@]}" serve --port 4711 --hostname 127.0.0.1 > /tmp/engine.log 2>&1 &
+          # Wait for the server to answer, then insist that the answer is the shape the client parses.
+          for i in $(seq 1 120); do
+            if curl -fsS -u opencode:contract-test http://127.0.0.1:4711/api/info -o /tmp/info.json; then break; fi
+            sleep 1
+          done
+          test -s /tmp/info.json || { echo "::error title=live contract::the engine did not start"; tail -c 4000 /tmp/engine.log; exit 1; }
+          echo "engine says:"; cat /tmp/info.json; echo
+          curl -fsS -u opencode:contract-test http://127.0.0.1:4711/api/location | tee /tmp/location.json
+          echo
+          # The version the build stamped, checked here because this is where a real engine can be asked.
+          python3 - "${{ steps.version.outputs.name }}" <<'PY'
+          import json, sys
+          info = json.load(open("/tmp/info.json"))
+          version = info.get("version", "")
+          print(f"/api/info version: {version}")
+          expected = sys.argv[1]
+          if version != expected:
+              print(f"::warning title=engine version::the engine reports {version}, the app installs as {expected}")
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+      - name: run the app's client against it
+        working-directory: android
+        run: |
+          set -o pipefail
+          log="$GITHUB_WORKSPACE/live-contract.log"
+          if gradle --no-daemon --console=plain :app:testDebugUnitTest \
+              --tests "app.ocmobile.live.LiveEngineContractTest" --stacktrace 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          python3 "$GITHUB_WORKSPACE/.github/scripts/annotate.py" "$log" kotlin || true
+          python3 "$GITHUB_WORKSPACE/.github/scripts/junit.py" app/build/test-results/testDebugUnitTest || true
+          echo "::group::engine log"; tail -c 8000 /tmp/engine.log; echo "::endgroup::"
+          exit 1
+      - name: the contract test must actually have run
+        working-directory: android
+        run: |
+          set -euo pipefail
+          # `assumeTrue` skips when no engine is offered, which would make a broken boot look like a green run.
+          xml=$(find app/build/test-results/testDebugUnitTest -name 'TEST-*.xml' -print -quit)
+          test -n "$xml" || { echo "::error title=live contract::no test report was produced"; exit 1; }
+          python3 - "$xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          tests, skipped, failures = int(root.get("tests", 0)), int(root.get("skipped", 0)), int(root.get("failures", 0)) + int(root.get("errors", 0))
+          print(f"tests={tests} skipped={skipped} failures={failures}")
+          if tests == 0 or skipped:
+              raise SystemExit("::error title=live contract::the contract tests were skipped, so they proved nothing")
+          if failures:
+              raise SystemExit("::error title=live contract::the contract tests failed")
+          PY
+          if grep -qE "ECONNREFUSED|che engine did not start" /tmp/engine.log; then
+            echo "::warning title=live contract::the engine logged a refused connection (the phone bridge is not running in CI, which is expected)"
+          fi
+
   release:
     name: release / APK + engine
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [engine, apk]
+    needs: [engine, apk, live-engine]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

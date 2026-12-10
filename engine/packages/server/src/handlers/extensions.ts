@@ -3,6 +3,7 @@ import { ExtensionHost } from "@opencode/core/extensions/host"
 import { ExtensionPreview } from "@opencode/core/extensions/preview"
 import { ExtensionRegistry } from "@opencode/core/extensions/registry"
 import { ExtensionService } from "@opencode/core/extensions/service"
+import type { Instance } from "@opencode/core/instance"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { Location } from "@opencode/core/location"
 import { AbsolutePath } from "@opencode/schema/schema"
@@ -42,15 +43,37 @@ export const ExtensionsHandler = HttpApiBuilder.group(Api, "server.extensions", 
      */
     const inProject = <A, E>(directory: string, effect: Effect.Effect<A, E, any>) =>
       Effect.gen(function* () {
-        const ref = LocationServiceMap.canonical(Location.Ref.make({ directory: AbsolutePath.make(directory) }))
-        const context = yield* locations.contextEffectOption(ref).pipe(Effect.orDie, Effect.scoped)
+        const at = directory.trim()
+        const context = yield* servicesAt(at === "" ? process.cwd() : at)
         if (Option.isNone(context))
           return yield* Effect.fail(
             new InvalidRequestError({
-              message: `No project is open at ${directory}. Open it, then install again — an MCP server's tools belong to a project.`,
+              message: `There is no directory at ${directory}. Open a project, then try again — an MCP server's tools belong to a project.`,
             }) as E,
           )
         return yield* Effect.provide(context.value)(effect)
+      })
+
+    /**
+     * The services of a project, opening it when it is not open yet.
+     *
+     * What is installed is a device-wide fact, but an MCP connection belongs to a project: the entry goes into that
+     * project's `opencode.json` and its tools appear in that chats there. An empty directory means the engine's own,
+     * and a project that is merely not open is opened rather than refused — the app asks without a directory whenever
+     * no chat exists yet, and "No project is open at ." was a sentence about an empty string that nobody could act on.
+     */
+    const servicesAt = (directory: string) =>
+      Effect.gen(function* () {
+        const ref = LocationServiceMap.canonical(Location.Ref.make({ directory: AbsolutePath.make(directory) }))
+        const cached = yield* locations.contextEffectOption(ref).pipe(Effect.scoped)
+        if (Option.isSome(cached)) return cached
+        const opened: Option.Option<Context.Context<Instance.Services>> = yield* Effect.scoped(
+          locations.contextEffect(ref),
+        ).pipe(
+          Effect.map((context) => Option.some<Context.Context<Instance.Services>>(context)),
+          Effect.catchCause(() => Effect.succeed(Option.none<Context.Context<Instance.Services>>())),
+        )
+        return opened
       })
 
     /** The MCP service of a project, when that project is already open. */
@@ -193,7 +216,7 @@ export const ExtensionsHandler = HttpApiBuilder.group(Api, "server.extensions", 
         "extensions.approve",
         Effect.fnUntraced(function* (ctx) {
           const record = (yield* extensions.list()).find((item) => item.id === ctx.params.id)
-          const approved = record?.directory ? inProject(record.directory, extensions.approve(ctx.params.id)) : extensions.approve(ctx.params.id)
+          const approved = inProject(record?.directory ?? "", extensions.approve(ctx.params.id))
           return yield* approved.pipe(Effect.mapError((error) => new InvalidRequestError({ message: describe(error) })))
         }),
       )

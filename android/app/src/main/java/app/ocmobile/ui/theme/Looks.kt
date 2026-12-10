@@ -65,8 +65,8 @@ object Looks {
         pal(false, 0xFFFAF9F5, 0xFFFFFFFF, 0xFFEDEBE4, 0xFF1F1E1D, 0xFF73726C, 0xFFE3E0D6, 0xFFC6613F, 0xFF2A78D6, 0xFFF0EEE6, 0xFFF3F1EA, 0xFFD6E4F7),
         compact = true, radius = 0.6f,
     )
-    val terminal = Look("terminal", "OpenCode · Terminal", "Monospace, square corners, like the TUI", TerminalDark, TerminalLight, frame = "terminal")
-    val desktop = Look("desktop", "OpenCode · Desktop", "Flat panels and Inter, like the desktop app", DesktopDark, DesktopLight, frame = "desktop")
+    val terminal = Look("terminal", "WideCode · Terminal", "Monospace, square corners, like the TUI", TerminalDark, TerminalLight, frame = "terminal")
+    val desktop = Look("desktop", "WideCode · Desktop", "Flat panels and Inter, like the desktop app", DesktopDark, DesktopLight, frame = "desktop")
 
     // ChatGPT (taken from the phone): pure black, #303030 buttons, blue voice button, one-line input
     val chatgpt = Look(

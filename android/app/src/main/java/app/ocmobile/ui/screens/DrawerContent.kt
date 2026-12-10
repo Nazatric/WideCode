@@ -164,7 +164,7 @@ private fun DrawerHeader(go: (Route) -> Unit) {
         "kimi", "cloud" -> Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(44.dp) { go(Route.Profile) }
             Spacer(Modifier.width(14.dp))
-            Txt(Graph.prefs.userName.ifBlank { "OpenCode" }, Modifier.weight(1f), size = 19.sp, weight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1)
+            Txt(Graph.prefs.userName.ifBlank { "WideCode" }, Modifier.weight(1f), size = 19.sp, weight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1)
             // WideCode: settings at the top, new chat at the bottom by the search
             if (Oc.look.id == "cloud") app.ocmobile.ui.components.KimiCircleBtn(Ic.Sliders, { go(Route.Settings) }, size = 48.dp)
             else app.ocmobile.ui.components.KimiCircleBtn(Ic.Edit, { go(Route.Home) }, size = 48.dp)
@@ -172,7 +172,7 @@ private fun DrawerHeader(go: (Route) -> Unit) {
         // Alternative Claude: just the name in serif; search and settings live at the bottom
         "claude" -> Heading("Alternative Claude", Modifier.padding(start = 24.dp, end = 16.dp, top = 18.dp, bottom = 10.dp), size = 26.sp)
         else -> Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Heading("OpenCode", Modifier.weight(1f), size = 30.sp)
+            Heading("WideCode", Modifier.weight(1f), size = 30.sp)
             IconBtn(Ic.Search, { go(Route.Recents) })
         }
     }

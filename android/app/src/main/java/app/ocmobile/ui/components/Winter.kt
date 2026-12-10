@@ -50,8 +50,8 @@ import kotlin.math.sin
 
 /**
  * The winter season, 1 December to 15 January (Settings → Appearance → Winter turns it or any part of it off):
- * winter icons, a layer of snow on the input, snow falling on the home screen, frost runs round the input while the agent
- * works, and the home screen counts down to the New Year, then celebrates it all of 1 January.
+ * winter icons, a layer of snow on the input, snow falling on the home screen, and frost running round the input while
+ * the agent works. No countdown and no fireworks: the home screen greets you, it does not count the days.
  */
 object Winter {
     val season: Boolean get() {
@@ -65,7 +65,6 @@ object Winter {
     val barSnow: Boolean get() = on && Graph.prefs.winterBarSnow
     val frost: Boolean get() = on && Graph.prefs.winterFrost
     val snowfall: Boolean get() = on && Graph.prefs.winterSnowfall
-    val countdown: Boolean get() = on && Graph.prefs.winterCountdown
     val flake: Boolean get() = on && Graph.prefs.winterFlake
 
     /** Snow: white in the dark, an icy grey on a light screen where white would vanish. */
@@ -124,12 +123,12 @@ private class Flake(val x: Float, val speed: Float, val size: Float, val alpha: 
 
 /**
  * Snow falling over the home screen, melting away just above the input, where the drift lies on the bar
- * ([snowLid]). On 1 January small pixel fireworks go up now and then. With motion off the snow stands still.
+ * ([snowLid]). With motion off the snow stands still. No countdown and no fireworks: the home screen is not a calendar.
  */
 @Composable
 fun SnowField(modifier: Modifier = Modifier) {
     val falling = Winter.snowfall
-    if (!falling && !NewYear.celebrating()) return
+    if (!falling) return
     val c = Oc.c
     val col = Winter.snow(c.isDark)
     val motion = app.ocmobile.ui.theme.rememberMotionEnabled()
@@ -139,7 +138,6 @@ fun SnowField(modifier: Modifier = Modifier) {
     }
     var now by remember { mutableLongStateOf(0L) }
     LaunchedEffect(motion) { if (motion) while (true) androidx.compose.runtime.withFrameMillis { now = it } }
-    val newYear = NewYear.celebrating()
     Canvas(modifier) {
         val sec = now / 1000f
         val h = size.height
@@ -150,31 +148,6 @@ fun SnowField(modifier: Modifier = Modifier) {
             val fade = (1f - ((y - (h - 56.dp.toPx())) / 56.dp.toPx()).coerceIn(0f, 1f))
             val s = f.size.dp.toPx()
             drawRect(col.copy(alpha = f.alpha * fade), Offset(x, y), Size(s, s))
-        }
-        if (newYear && motion) fireworks(now, size)
-    }
-}
-
-private val FIREWORK = listOf(Color(0xFFF2C94C), Color(0xFFD9575B), Color(0xFF7FA8F5), Color(0xFFF4F4F6))
-
-/** A burst every couple of seconds somewhere up high: twelve pixels fly out, slow down and fade. */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.fireworks(now: Long, size: Size) {
-    val every = 1700L
-    for (back in 0..1) {
-        val n = now / every - back
-        val age = (now - n * every) / 1400f
-        if (age !in 0f..1f) continue
-        val r = java.util.Random(n * 31 + 5)
-        val cx = size.width * (0.2f + r.nextFloat() * 0.6f)
-        val cy = size.height * (0.12f + r.nextFloat() * 0.3f)
-        val color = FIREWORK[r.nextInt(FIREWORK.size)]
-        val reach = (38 + r.nextInt(26)).dp.toPx() * (1 - (1 - age) * (1 - age))
-        val px = 3.dp.toPx()
-        for (i in 0 until 12) {
-            val a = i * PI * 2 / 12
-            val x = cx + cos(a).toFloat() * reach
-            val y = cy + sin(a).toFloat() * reach + age * age * 14.dp.toPx()
-            drawRect(color.copy(alpha = 1f - age), Offset(x - px / 2, y - px / 2), Size(px, px))
         }
     }
 }
@@ -210,57 +183,5 @@ internal fun Modifier.frostEdge(on: Boolean, radius: Dp): Modifier = composed {
             seg(p, 0.16f, 0.9f)
             seg(p - 0.12f + 1f, 0.12f, 0.35f)
         }
-    }
-}
-
-// ---------- the New Year ----------
-
-object NewYear {
-    /** The coming 1 January, 00:00 local time. */
-    fun next(): Long = Calendar.getInstance().apply {
-        add(Calendar.YEAR, if (get(Calendar.MONTH) == Calendar.JANUARY && get(Calendar.DAY_OF_MONTH) == 1) 0 else 1)
-        set(Calendar.MONTH, Calendar.JANUARY); set(Calendar.DAY_OF_MONTH, 1)
-        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
-
-    /** All of 1 January. */
-    fun celebrating(): Boolean = Winter.countdown && Calendar.getInstance().let { it.get(Calendar.MONTH) == Calendar.JANUARY && it.get(Calendar.DAY_OF_MONTH) == 1 }
-
-    /** All of December: the countdown runs. */
-    fun counting(): Boolean = Winter.on && Calendar.getInstance().get(Calendar.MONTH) == Calendar.DECEMBER
-}
-
-/**
- * Under the home screen's greeting: in December a countdown to midnight, digits only (days:hours:min:sec) by a
- * pixel tree, ticking every second; at midnight it turns into the greeting, and fireworks go up for the day.
- */
-@Composable
-fun NewYearLine(modifier: Modifier = Modifier) {
-    if (!Winter.countdown) return
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1000 - System.currentTimeMillis() % 1000); now = System.currentTimeMillis() } }
-    val c = Oc.c
-    val counting = NewYear.counting()
-    val celebrating = NewYear.celebrating()
-    if (!counting && !celebrating) return
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        PixelTree(if (celebrating) Color(0xFFF2C94C) else Winter.snow(c.isDark).copy(alpha = 0.8f))
-        Spacer(Modifier.width(10.dp))
-        if (celebrating) Txt("Happy New Year!", size = 16.sp, weight = androidx.compose.ui.text.font.FontWeight.Medium)
-        else {
-            val left = ((NewYear.next() - now) / 1000).coerceAtLeast(0)
-            val d = left / 86400; val h = left % 86400 / 3600; val m = left % 3600 / 60; val s = left % 60
-            Txt("%02d:%02d:%02d:%02d".format(d, h, m, s), size = 16.sp, color = c.textDim, family = Oc.mono, raw = true)
-        }
-    }
-}
-
-/** A little pixel fir: three tiers and a trunk. */
-@Composable
-private fun PixelTree(color: Color) {
-    val rows = listOf("..x..", ".xxx.", "..x..", ".xxx.", "xxxxx", "..x..")
-    Canvas(Modifier.size(15.dp, 18.dp)) {
-        val p = size.width / 5
-        rows.forEachIndexed { r, row -> row.forEachIndexed { i, ch -> if (ch == 'x') drawRect(color, Offset(i * p, r * p), Size(p, p)) } }
     }
 }

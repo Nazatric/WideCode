@@ -18,6 +18,7 @@ export type Requirement =
   | "binwalk"
   | "sqlite"
   | "tshark"
+  | "chromium"
   | "git"
 
 /** Where each binary lives inside the Ubuntu rootfs that PRoot serves. */
@@ -38,6 +39,7 @@ export const BIN = {
   sqlite3: "/usr/bin/sqlite3",
   tshark: "/usr/bin/tshark",
   git: "/usr/bin/git",
+  chromium: "/root/.cache/ms-playwright",
   ghidra: "/opt/ghidra/support/analyzeHeadless",
 } as const
 
@@ -149,6 +151,20 @@ const steps: Record<Requirement, Step> = {
     sizeHintMb: 90,
     heavy: true,
   },
+  chromium: {
+    id: "chromium",
+    label: "Chromium for Playwright",
+    // Playwright's own download, not apt: Ubuntu arm64 serves chromium only as a snap, and snapd does not run here
+    command: [
+      "/usr/bin/env",
+      "sh",
+      "-c",
+      "PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright /usr/bin/npx -y playwright@1 install chromium",
+    ],
+    verify: BIN.chromium,
+    sizeHintMb: 170,
+    heavy: true,
+  },
   git: {
     id: "git",
     label: "git",
@@ -172,6 +188,7 @@ const order: ReadonlyArray<Requirement> = [
   "binwalk",
   "sqlite",
   "tshark",
+  "chromium",
 ]
 
 /** The steps for a set of requirements, in dependency order, without duplicates. */

@@ -15,8 +15,9 @@ android {
         // and with targetSdk >= 29 Android forbids exec from app_data_file (same as Termux).
         // The APK is distributed as a file, not through Play.
         targetSdk = 28
-        versionCode = 100
-        versionName = "1.0.0"
+        // 101 for 1.0.1: the bug-fix release for the first real-device test report.
+        versionCode = 101
+        versionName = "1.0.1"
         // -Pabi=armeabi-v7a: a build for 32-bit phones without proot, it only connects to a computer
         ndk { abiFilters += (findProperty("abi") as String? ?: "arm64-v8a") }
     }

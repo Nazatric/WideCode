@@ -3,6 +3,8 @@ package app.ocmobile.data
 import app.ocmobile.Graph
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 
@@ -129,6 +131,7 @@ object Extensions {
         "ARM64 Ready" to "Runs on this phone as is",
         "PRoot Node/Python" to "Installed inside Ubuntu, with node or python",
         "Heavy · Needs JDK/Ghidra" to "Downloads several hundred MB and needs Java",
+        "Heavy · Needs Chromium/Node" to "Downloads Chromium, about 170 MB, and needs Node",
         "Remote HTTP" to "Runs on a server, the phone only connects",
         "x86-Only Warning" to "Will not run here: built for desktops",
     )
@@ -187,22 +190,46 @@ object Extensions {
         }
     }.getOrElse { emptyList() }
 
+    /**
+     * Re-reads what is installed, one call at a time.
+     *
+     * It used to return immediately whenever a read was already in flight. That is not a guard, it is a dropped call:
+     * after an "Add", the refresh that was supposed to show the new "Waiting for you" card was the one dropped, and a
+     * read that never finished left `Loading` set forever, so every later refresh — installs, approvals, toggles — did
+     * nothing at all. Discover looked like a screen whose buttons did not work.
+     */
+    private val refreshLock = Mutex()
+
+    /**
+     * The directory every extension call names, created first.
+     *
+     * `/root/chats` is where the engine keeps chats, and the engine refuses a request whose directory does not exist
+     * ("There is no directory at /root/chats"). On a phone where nothing had needed that folder yet, it did not exist —
+     * so Add MCP, Add SKILL and the whole Discover catalog failed with an error the sheet then hid. Creating it here
+     * makes the answer true whether or not a chat has ever been opened.
+     */
+    private fun chatDir(): String {
+        runCatching { Graph.paths.host(CHAT_DIR).mkdirs() }
+        return CHAT_DIR
+    }
+
     suspend fun refresh() {
-        if (_installedStatus.value == Status.Loading) return
-        _installedStatus.value = Status.Loading
-        // The directory is what lets the engine adopt the MCP servers this project's opencode.json already lists.
-        runCatching { withTimeout(TIMEOUT_MS) { Graph.api.extensions(CHAT_DIR) } }
-            .onSuccess {
-                _installed.value = it
-                _unavailable.value = false
-                _installedError.value = null
-                _installedStatus.value = Status.Loaded
-            }
-            .onFailure { error ->
-                _unavailable.value = (error as? app.ocmobile.api.ApiException)?.code == 404
-                _installedError.value = describe(error)
-                _installedStatus.value = Status.Failed
-            }
+        refreshLock.withLock {
+            _installedStatus.value = Status.Loading
+            // The directory is what lets the engine adopt the MCP servers this project's opencode.json already lists.
+            runCatching { withTimeout(TIMEOUT_MS) { Graph.api.extensions(chatDir()) } }
+                .onSuccess {
+                    _installed.value = it
+                    _unavailable.value = false
+                    _installedError.value = null
+                    _installedStatus.value = Status.Loaded
+                }
+                .onFailure { error ->
+                    _unavailable.value = (error as? app.ocmobile.api.ApiException)?.code == 404
+                    _installedError.value = describe(error)
+                    _installedStatus.value = Status.Failed
+                }
+        }
     }
 
     suspend fun refreshCatalog(q: String? = null, kind: String? = null) {
@@ -242,7 +269,7 @@ object Extensions {
 
     /** Ask for an install. Returns the parked record; the state stays `pending` until the person decides. */
     suspend fun request(source: String, kind: String?, name: String? = null, scope: String? = null, reason: String? = null): Extension {
-        val record = Graph.api.extensionRequest(source, kind, name, scope, reason, CHAT_DIR)
+        val record = Graph.api.extensionRequest(source, kind, name, scope, reason, chatDir())
         refresh()
         return record
     }
@@ -258,6 +285,14 @@ object Extensions {
 
     /** Switches an MCP server on or off without uninstalling it: its entry and files stay, its tools come and go. */
     suspend fun toggle(id: String, enabled: Boolean) {
+        val record = _installed.value.firstOrNull { it.id == id }
+        // The phone is the one connector whose entry this app writes: it owns the loopback socket and the token that
+        // locks it. Asking the engine to connect it before that entry exists is asking it to dial a closed port.
+        if (record?.name == PhoneBridge.NAME) {
+            Graph.prefs.phoneTools = enabled
+            PhoneBridge.start()
+            runCatching { PhoneBridge.register() }
+        }
         Graph.api.extensionToggle(id, enabled)
         refresh()
     }

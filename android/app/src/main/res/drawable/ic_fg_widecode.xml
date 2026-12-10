@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The WideCode mark for the launcher: a bracket pair around a slash, the same geometry as ic_widecode.xml and
+     MarkUi. No cloud, no seasonal hat: an icon is an identity, not a decoration. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M38.5,32L24,54l14.5,22h9.2L33.4,54l14.3,-22z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M69.5,32L84,54L69.5,76h-9.2L74.6,54L60.3,32z" />
+    <path android:fillColor="#7C8CF8" android:pathData="M61.4,28L56.6,28L46.6,80h4.8z" />
+</vector>

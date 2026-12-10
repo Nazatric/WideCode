@@ -39,9 +39,18 @@ class ApiException(val code: Int, message: String) : IOException(message)
  * its target in `resources` and its verdict in `effect`. The function signatures below deliberately stayed the same, so
  * the rest of the app did not have to move while the wire under it was replaced.
  */
-class OpenCodeApi(private val prefs: Prefs) {
-    val baseUrl get() = Graph.devices.active()?.url ?: "http://127.0.0.1:${prefs.serverPort}"
-    private val password get() = Graph.devices.active()?.password ?: prefs.serverPassword
+/**
+ * Where a client is pointed.
+ *
+ * In the app this is the phone's own engine or a paired computer, both of which live in `Graph`. A test that proves the
+ * client against a real engine has no `Graph` — no Application, no preferences — so the address can also be handed in
+ * directly. Same class, same request builders, same parsers: the thing under test is the client that ships.
+ */
+data class EngineEndpoint(val baseUrl: String, val password: String)
+
+class OpenCodeApi(private val prefs: Prefs? = null, private val endpoint: EngineEndpoint? = null) {
+    val baseUrl get() = endpoint?.baseUrl ?: Graph.devices.active()?.url ?: "http://127.0.0.1:${prefs!!.serverPort}"
+    private val password get() = endpoint?.password ?: Graph.devices.active()?.password ?: prefs!!.serverPassword
     private val jsonType = "application/json".toMediaType()
 
     val http: OkHttpClient = OkHttpClient.Builder()
@@ -171,12 +180,12 @@ class OpenCodeApi(private val prefs: Prefs) {
             if (!directory.isBlank()) put("location", buildJsonObject { put("directory", directory) })
             permission?.let { rules -> put("permissions", Permissions.toV2(rules)) }
         }
-        val info = V2.rows(call("POST", "/api/session", body = body)).firstOrNull() ?: throw ApiException(500, "The engine did not return the new session")
+        val info = V2.row(call("POST", "/api/session", body = body)) ?: throw ApiException(500, "The engine did not return the new session")
         return V2.session(info)
     }
 
     suspend fun getSession(id: String, directory: String?): Session =
-        V2.rows(call("GET", "/api/session/$id", dir(directory))).firstOrNull()?.let(V2::session)
+        V2.row(call("GET", "/api/session/$id", dir(directory)))?.let(V2::session)
             ?: throw ApiException(404, "No such session")
 
     suspend fun renameSession(id: String, directory: String?, title: String) {
@@ -196,7 +205,7 @@ class OpenCodeApi(private val prefs: Prefs) {
 
     suspend fun forkSession(id: String, directory: String?, messageID: String?): Session {
         val body = if (messageID == null) null else buildJsonObject { put("messageID", messageID) }
-        val info = V2.rows(call("POST", "/api/session/$id/fork", dir(directory), body)).firstOrNull()
+        val info = V2.row(call("POST", "/api/session/$id/fork", dir(directory), body))
             ?: throw ApiException(500, "The engine did not return the forked session")
         return V2.session(info)
     }

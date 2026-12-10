@@ -167,8 +167,6 @@ fun HomeScreen(nav: Nav, onMenu: () -> Unit, code: Boolean = false) {
                     }
                 }
             }
-            // in December the countdown to midnight, on 1 January the greeting
-            if (!ghost) app.ocmobile.ui.components.NewYearLine(Modifier.padding(top = 22.dp))
             Spacer(Modifier.height(80.dp))
         }
         }

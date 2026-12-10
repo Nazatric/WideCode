@@ -597,7 +597,9 @@ private fun ToastHost() {
     LaunchedEffect(Unit) {
         Graph.chats.toasts.collect { msg = it; delay(3500); msg = null }
     }
-    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 120.dp), contentAlignment = Alignment.BottomCenter) {
+    // Under the top bar, not over the composer: an error used to land on top of the text field and the mode chips,
+    // covering the very things the message was about, and half of it was clipped by the input's own background.
+    Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 72.dp), contentAlignment = Alignment.TopCenter) {
         AnimatedVisibility(msg != null) {
             Box(Modifier.padding(horizontal = 24.dp).clip(Oc.round(20.dp)).background(c.surfaceHigh).border(1.dp, c.border, Oc.round(20.dp)).padding(horizontal = 18.dp, vertical = 12.dp)) {
                 Txt(msg.orEmpty(), size = 15.sp, color = c.text, maxLines = 4)

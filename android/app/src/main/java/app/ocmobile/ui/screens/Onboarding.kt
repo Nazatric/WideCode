@@ -403,7 +403,7 @@ private fun AccountOption(id: String, chosen: String?, ready: Boolean, stopped: 
 private class TourPage(val say: String, val note: String)
 
 private val TOUR_PAGES = listOf(
-    TourPage("Hi! I'm WideCode.", "A little cloud that lives on your phone. I write code, run it and chat with you — all right here, no computer needed."),
+    TourPage("Hi! I'm WideCode.", "An agent that lives on your phone. I write code, run it and chat with you — all right here, no computer needed."),
     TourPage("Just ask.", "While I work, tap the summary line to see every step: the commands I run, the files I edit, the live terminal."),
     TourPage("Got a computer?", "Run one command on it and scan the QR code in Remote devices — then I work there too, right from this phone."),
     TourPage("I don't work alone.", "For big tasks I can call helpers and run them in parallel. And I can remember what matters to you — only if you want."),
@@ -511,7 +511,7 @@ private fun SetupStep(icon: String, onIcon: (String) -> Unit) {
         Spacer(Modifier.height(18.dp))
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SetupSwitch(Ic.Vibrate, "Vibration", "A light tap when you press things", haptics) { haptics = it; p.haptics = it }
-            SetupSwitch(Ic.Cloud, "WideCode on the home screen", "The cloud that greets you", mascot) { mascot = it; p.mascotOn = it }
+            SetupSwitch(Ic.Cloud, "WideCode on the home screen", "The mark that greets you", mascot) { mascot = it; p.mascotOn = it }
             SetupSwitch(Ic.Chat, "The assistant is WideCode", "It knows its name and where it lives; names its real model when asked", persona) { persona = it; p.mascotPersona = it }
             SetupSwitch(Ic.Sparkle, "Holiday outfits", "Hats, snow and confetti on the right days", outfits) { outfits = it; p.mascotOutfit = if (it) "auto" else "off" }
         }

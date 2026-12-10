@@ -44,6 +44,17 @@ class RuntimeController(
         /** The release asset the engine job publishes; the digest sits next to it as `<name>.sha256`. */
         const val ENGINE_URL = "https://github.com/Nazatric/WideCode/releases/latest/download/widecode-engine-linux-arm64"
         const val ENGINE_SHA_URL = "$ENGINE_URL.sha256"
+
+        /**
+         * Whether a version the engine reports can be compared with a release tag.
+         *
+         * A build made outside the release workflow stamps itself `0.0.0-detached-91` or `0.0.0-<branch>-<run>`; that
+         * string then went into `Prefs.opencodeVersion`, where the daily update check compared it with real tags and
+         * could not make sense of it. On a real install the engine now carries the app's version, so this is the guard
+         * for the builds that do not.
+         */
+        fun isReleaseVersion(version: String): Boolean =
+            Regex("""^\d+\.\d+\.\d+([-.+][0-9A-Za-z.+]+)?$""").matches(version) && !version.startsWith("0.0.0-")
     }
 
     val state = MutableStateFlow<RuntimeState>(
@@ -241,7 +252,10 @@ class RuntimeController(
                 }
                 if (version != null) {
                     state.value = RuntimeState.Running(version)
-                    prefs.opencodeVersion = version
+                    // Keep the build's own version only when it is comparable with release tags; a preview string is
+                    // shown in the log, not stored as the installed version.
+                    if (isReleaseVersion(version)) prefs.opencodeVersion = version
+                    else logLine("engine: reporting $version, keeping ${prefs.opencodeVersion.ifBlank { ENGINE_VERSION }}")
                     failures = 0
                 }
                 // Watchdog: the process is alive but not answering (hung), so restart it instead of waiting forever.

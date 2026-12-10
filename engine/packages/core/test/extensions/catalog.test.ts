@@ -45,8 +45,33 @@ describe("Extensions.Catalog", () => {
 
   test("an unknown source still gets an honest badge", () => {
     expect(Extensions.Catalog.badgesFor("https://mcp.example.com/mcp")).toEqual(["Remote HTTP"])
-    expect(Extensions.Catalog.badgesFor("github:someone/thing", ["jdk", "ghidra"])).toEqual(["Heavy · Needs JDK/Ghidra", "PRoot Node/Python"])
-    expect(Extensions.Catalog.badgesFor("github:someone/thing")).toEqual(["PRoot Node/Python"])
+    expect(Extensions.Catalog.badgesFor("github:someone/thing", ["jdk", "ghidra"])).toEqual([
+      "ARM64 Ready",
+      "Heavy · Needs JDK/Ghidra",
+      "PRoot Node/Python",
+    ])
+    expect(Extensions.Catalog.badgesFor("github:someone/thing")).toEqual(["ARM64 Ready", "PRoot Node/Python"])
     expect(Extensions.Catalog.badgesFor("builtin:phone")).toEqual(["ARM64 Ready"])
+    // A browser is its own weight: Chromium, not a JDK, and the badge says which
+    expect(Extensions.Catalog.badgesFor("npm:@playwright/mcp", ["node", "chromium"])).toEqual([
+      "ARM64 Ready",
+      "Heavy · Needs Chromium/Node",
+      "PRoot Node/Python",
+    ])
+  })
+
+  test("Playwright is heavy for Chromium and GhidraMCP for Java, read off what each one asks for", () => {
+    const playwright = Extensions.Catalog.byId("playwright")
+    expect(playwright?.kind === "mcp" ? playwright.badges : []).toEqual([
+      "ARM64 Ready",
+      "Heavy · Needs Chromium/Node",
+      "PRoot Node/Python",
+    ])
+    for (const id of ["ghidra", "ghidra-mcp"]) {
+      const entry = Extensions.Catalog.byId(id)
+      if (entry?.kind !== "mcp") continue
+      expect(entry.badges).toContain("Heavy · Needs JDK/Ghidra")
+      expect(entry.badges).not.toContain("Heavy · Needs Chromium/Node")
+    }
   })
 })

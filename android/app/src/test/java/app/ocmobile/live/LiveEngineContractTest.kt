@@ -205,7 +205,14 @@ class LiveEngineContractTest {
         assertEquals("failed", row!!["status"]?.jsonPrimitive?.content)
         val error = row["error"]?.jsonPrimitive?.content.orEmpty()
         assertTrue("the row must carry why it failed, got '$error'", error.isNotBlank())
-        runCatching { api.mcpDisconnect("contract-dead") }
+        // Cleaned up so a second run of the same engine starts from the same place. A try/catch, not a `runCatching`:
+        // this method's expression body has to end in Unit, and a trailing `Result` is an initialization error for the
+        // whole JUnit class — which is how the first build of this release failed with only "initializationError".
+        try {
+            api.mcpDisconnect("contract-dead")
+        } catch (_: Throwable) {
+            // nothing to clean up if it was never connected
+        }
     }
 
     /** A provider and model the engine itself lists, so the test never invents ids. */

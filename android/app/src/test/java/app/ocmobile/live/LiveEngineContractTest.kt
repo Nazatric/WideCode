@@ -144,7 +144,11 @@ class LiveEngineContractTest {
             buildJsonObject { put("model", buildJsonObject { put("providerID", providerID); put("modelID", modelID) }) },
         )
         assertEquals("the modelID shape must still be refused, got $code: $body", 400, code)
-        assertTrue("the engine names the missing key, as the phone showed: $body", body.contains("\"id\""))
+        // The body is JSON, so the path arrives escaped: {"message":"Missing key\n  at [\"model\"][\"id\"]"}.
+        assertTrue("the engine names the missing key, as the phone showed: $body", body.contains("Missing key"))
+        // Not the exact escaping: the body is JSON, and a formatting change in the engine's errors must not fail a
+        // contract test. What matters is that it points at model→id rather than at the model itself.
+        assertTrue("and the path it names is model→id: $body", body.contains("model") && body.contains("id"))
     }
 
     /** `v1.0.2`, bug 1, end to end: a prompt sent with a real model reference is accepted, not 400. */

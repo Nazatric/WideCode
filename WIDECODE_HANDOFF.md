@@ -514,7 +514,14 @@ reason on screen, or a state nobody could act on. All sixteen are fixed, and the
 phone are proved by tests — the model reference in particular is now checked twice, by a unit test and against a
 running engine.
 
-**Version** `1.0.2` / `versionCode 102`. Notes: `docs/releases/v1.0.2.md`.
+**Released:** [`v1.0.2`](https://github.com/Nazatric/WideCode/releases/tag/v1.0.2), run
+[`48533069816`](https://github.com/Nazatric/WideCode/actions/runs/48533069816), all four jobs green (`engine`,
+`apk`, `live-engine`, `release`). Assets: `widecode-v1.0.2.apk` 14,188,365 B,
+`widecode-engine-linux-arm64` 241,224,696 B, and its `.sha256` (65 B). The asset host
+(`release-assets.githubusercontent.com`) is not reachable from this environment, so the digests come from the release
+job's own output rather than from a local download; the sizes above are the release API's.
+
+**Version** `1.0.2` / `versionCode 102`. Tag `v1.0.2` → `a72b06f`. Notes: `docs/releases/v1.0.2.md`.
 
 ### The field name that failed every send
 

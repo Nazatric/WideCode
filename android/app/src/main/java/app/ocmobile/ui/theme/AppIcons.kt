@@ -42,9 +42,12 @@ object AppIcons {
     /** Enables the chosen alias and disables the rest; the app doesn't restart. */
     fun apply(ctx: Context, id: String) {
         val pm = ctx.packageManager
+        // A saved id that no longer exists — an icon variant this release removed — would enable nothing and leave the
+        // previous alias enabled, so the phone would keep the retired icon and the new one would never appear.
+        val chosen = if (all.any { it.id == id }) id else DEFAULT
         // Enable the new one first, then disable the old ones: otherwise for a moment there's no entry point at all.
-        all.sortedByDescending { it.id == id }.forEach { icon ->
-            val state = if (icon.id == id) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        all.sortedByDescending { it.id == chosen }.forEach { icon ->
+            val state = if (icon.id == chosen) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
             pm.setComponentEnabledSetting(ComponentName(ctx, icon.component), state, PackageManager.DONT_KILL_APP)
         }
     }

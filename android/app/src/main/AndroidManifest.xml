@@ -323,32 +323,6 @@
             </intent-filter>
         </activity-alias>
 
-        <activity-alias
-            android:name=".IconCloudLightWinter"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_cloud_light_winter"
-            android:roundIcon="@mipmap/ic_cloud_light_winter"
-            android:label="@string/app_name"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias
-            android:name=".IconCloudDark"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_cloud_dark"
-            android:roundIcon="@mipmap/ic_cloud_dark"
-            android:label="@string/app_name"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
 
         <activity-alias
             android:name=".IconLookKimi"

@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- winter: the cloud in its Santa hat, snow drifting in the corner; after the holidays, back to ic_bg_look_cloud and
-     ic_fg_look_cloud. Themed icons keep the plain cloud: launchers that redraw the silhouette made the hat a lump -->
+<!-- WideCode on black: the mark, no cloud and no seasonal hat. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/ic_bg_look_cloud_winter" />
-    <foreground android:drawable="@drawable/ic_fg_look_cloud_winter" />
-    <monochrome android:drawable="@drawable/ic_mono_look_cloud" />
+    <background android:drawable="@color/ic_bg_widecode" />
+    <foreground android:drawable="@drawable/ic_fg_widecode" />
+    <monochrome android:drawable="@drawable/ic_mono_widecode" />
 </adaptive-icon>

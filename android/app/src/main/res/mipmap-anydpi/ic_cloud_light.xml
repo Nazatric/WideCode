@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- WideCode on a light tile: the same mark, so both entries of the app read the same. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/ic_bg_cloud_light" />
-    <foreground android:drawable="@drawable/ic_fg_cloud_light" />
-    <monochrome android:drawable="@drawable/ic_mono_look_cloud" />
+    <foreground android:drawable="@drawable/ic_fg_widecode" />
+    <monochrome android:drawable="@drawable/ic_mono_widecode" />
 </adaptive-icon>

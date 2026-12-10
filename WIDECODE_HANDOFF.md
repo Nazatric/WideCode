@@ -451,15 +451,29 @@ Three faults on one button, in order of how they hid each other:
 
 ### 3. The `phone` connector switched itself back to disabled
 
-`builtin:phone` was planned like any npm server: a `config` entry on `:41337/mcp` with no token. The app's bridge is
-not that — it listens on 4097/4197 and wants `Authorization: Bearer <token>` — so the engine's connect attempt could
-only fail, and the row showed the resulting `failed`/snap-back with no explanation.
+Two faults, and the second survived the first:
+
+- `builtin:phone` was planned like any npm server: a `config` entry on `:41337/mcp` with no token. The app's bridge is
+  not that — it listens on 4097/4197 and wants `Authorization: Bearer <token>` — so the engine's connect attempt could
+  only fail.
+- The toggle then asked the MCP service to connect a server called `Phone` (the catalog's name) while the entry the
+  app's bridge registers is called `phone`. The connect threw "no such server", the error was swallowed by
+  `Effect.catch(() => Effect.void)`, and the handler returned no `status` at all — so the switch reported nothing and
+  looked like it had snapped back on its own.
 
 Fix: `plan.ts` gives the built-in phone no `config` and exports `BUILTIN_PHONE_PORT = 4097`; `host.ts` returns early
-with "using the app's own bridge" instead of writing an entry; `Extensions.toggle` starts and registers `PhoneBridge`
-before asking the engine to connect; and `ConnectorsScreen` prints the engine's `error`/`status` under the row instead
-of swallowing it. Verified against a live engine with curl: approve → `installed`, toggle on → `failed` +
-`ECONNREFUSED` (correct: the bridge is not running in that sandbox), toggle off → `disabled`.
+with "using the app's own bridge" instead of writing an entry; the toggle matches the configured server
+case-insensitively (and by the source's own key for `builtin:phone`), connects *that* one and returns the engine's live
+verdict; `Extensions.toggle` starts and registers `PhoneBridge` before asking the engine to connect; and
+`ConnectorsScreen` prints the engine's `error`/`status` under the row instead of swallowing it.
+
+When no entry exists at all the engine now answers `status: "failed"` with a sentence saying so, instead of an empty
+answer — a switch that reports nothing is the bug. Verified with curl against a live engine on `:4712`: approve →
+`installed`; toggle on with nothing configured → `failed` + "No MCP server named Phone is configured in this project…";
+after `PUT /api/experimental/mcp/phone` (what `PhoneBridge` does) → `failed` + the real
+`Version negotiation probe failed: ECONNREFUSED` (correct: no bridge in the sandbox); toggle off → `disabled`. The live
+contract test's `switching on must report a connection state` assertion is what caught this: it failed on the first CI
+run with the engine booted and green everywhere else.
 
 ### The six UI faults
 
@@ -471,7 +485,10 @@ of swallowing it. Verified against a live engine with curl: approve → `install
 - Heavy badges were hand-typed (`Playwright` wore "Needs JDK/Ghidra") → `badgesFor()` derives them from requirements;
   `chromium` is a real requirement with a Playwright install step, and the badge is `Heavy · Needs Chromium/Node`.
 - Holiday countdown, cloud/Santa-hat icons, "OpenCode" in the sidebar and terminal look, "the little cloud" copy →
-  gone; the launcher is `ic_fg_widecode`, the ids `look_cloud`/`cloud_light` stay because they name manifest aliases.
+  gone. The launcher needed two changes, not one: the labels in `AppIcons` and then the mipmaps the manifest aliases
+  actually point at, which still drew the winter cloud. `ic_fg_widecode` + `ic_mono_widecode` now back both entries,
+  the two winter-only aliases (`IconCloudLightWinter`, `IconCloudDark`) are out of the manifest, and a saved icon id
+  this release removed resolves to the default instead of enabling nothing.
 - `OpenCode 0.0.0-detached-91` in Settings → the engine build stamps `versionName` (workflow step `read the app's
   version`), and `RuntimeController` only stores a version that is comparable with a release tag.
 

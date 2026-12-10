@@ -124,6 +124,7 @@ class LiveEngineContractTest {
         val status = api.mcpStatus()
         // The screen paints this object; it must parse with no servers as well as with some.
         assertNotNull(status)
+    }
 
     /**
      * `v1.0.2`, bug 1, proved on a running engine: the model switch takes `{id, providerID}`, and the shape that broke

@@ -229,6 +229,11 @@ export const make = Effect.fn("Extensions.make")(function* (options: Options = {
       try: () => preview(input),
       catch: (error) => (error instanceof InvalidSource ? error : new InvalidSource({ message: String(error) })),
     })
+    // Nothing to run and nothing to write: the app owns this server (the phone bridge), it is listed as installed, and
+    // asking for it again is not a request that needs approving.
+    const nothingToDo = built.kind === "mcp" && built.steps.length === 0 && built.config === undefined && built.repository === undefined
+    const existing = nothingToDo ? (yield* Ref.get(records)).get(`${built.kind}:${built.name}`) : undefined
+    if (existing !== undefined && existing.state === "installed") return existing
     const now = yield* Clock.currentTimeMillis
     const record: Extension = {
       id: `${built.kind}:${built.name}`,

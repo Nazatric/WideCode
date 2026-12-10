@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { ExtensionPreview } from "@opencode/core/extensions/preview"
+import { ExtensionService } from "@opencode/core/extensions/service"
 
 const run = (source: string, fetch?: (url: string) => Promise<{ ok: boolean; status: number; text: string }>) =>
   Effect.runPromise(ExtensionPreview.read(source, fetch === undefined ? {} : { fetch }))
@@ -77,5 +78,20 @@ describe("ExtensionPreview.summarize", () => {
     const summary = ExtensionPreview.summarize("Just instructions.")
     expect(summary.name).toBeUndefined()
     expect(summary.body).toBe("Just instructions.")
+  })
+})
+
+describe("Extensions.Service.preview — a catalog entry brings what the source string cannot say", () => {
+  test("the Ghidra entry installs Python, JDK and Ghidra, and remembers GHIDRA_INSTALL_DIR for the entry", () => {
+    const plan = ExtensionService.preview({ source: "github:samudoria/ghidra-headless-mcp" })
+    // Read the plans the browser runs, not a hand-built one: "Add" on the Discover screen goes through exactly this.
+    expect(plan.steps.map((step) => step.id)).toEqual(["git", "node", "python", "jdk", "ghidra"])
+    expect(plan.repository?.environment).toEqual({ GHIDRA_INSTALL_DIR: "/opt/ghidra" })
+  })
+
+  test("an unknown repository gets the same treatment a pasted source gets", () => {
+    const plan = ExtensionService.preview({ source: "github:someone/some-server" })
+    expect(plan.steps.map((step) => step.id)).toEqual(["git", "node", "python"])
+    expect(plan.repository?.environment).toBeUndefined()
   })
 })

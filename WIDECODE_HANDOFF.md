@@ -506,6 +506,80 @@ run with the engine booted and green everywhere else.
 `WIDECODE_LIVE_ENGINE_URL`, and the job then fails on purpose if the report shows zero tests or a skip, so a broken boot
 cannot look like a green run. The release job now needs that job.
 
+## 1.0.2: the second real-device report, sixteen faults (2026-12-08)
+
+`v1.0.1` shipped, and the second real-device report found sixteen faults. One made the app unusable ("every send fails
+with `Missing key at [\"model\"][\"id\"]`"), and most of the rest were the same shape as each other: a failure with no
+reason on screen, or a state nobody could act on. All sixteen are fixed, and the ones that can be proved without a
+phone are proved by tests — the model reference in particular is now checked twice, by a unit test and against a
+running engine.
+
+**Version** `1.0.2` / `versionCode 102`. Notes: `docs/releases/v1.0.2.md`.
+
+### The field name that failed every send
+
+`POST /api/session/:id/model` takes `Model.Ref` = `{ id: Model.ID, providerID: Provider.ID, variant?: VariantID }`
+(`engine/packages/schema/src/model.ts`). The app sent `{ providerID, modelID }` — the names a *message* reports — and
+the engine answered 400 `Missing key at ["model"]["id"]`. Reproduced on a real engine with `curl` before any code
+changed, and proved after it:
+
+- `OpenCodeApi.ref()` builds the reference; `setSessionModel()` is the one request that sends it.
+- `ModelRefTest` fails if the key is `modelID` again.
+- `LiveEngineContractTest` switches a real session to a real model, then posts the old body to the same route and
+  insists it is still a 400 naming `id` — so neither side can drift back unnoticed.
+
+The three visible symptoms of that one bug — the toast, the orphaned empty chats, the picker that appeared not to
+matter — are fixed separately, because each also had its own cause (below).
+
+### What each fix actually was
+
+1. **Model reference** → `api/OpenCodeApi.kt` (`ref`, `setSessionModel`); `promptAsync` sends it before the prompt.
+2. **Orphaned empty sessions** → `ChatHub.discardIfEmpty()`: a session a failed send created is deleted again; a
+   session with history is never touched. `HomeScreen.onSend` remembers the id it created and rolls it back.
+3. **The 40-second popup** → send errors are per-session (`ChatHub.sendError`) and drawn as a dismissible banner directly
+   above the composer in `ChatScreen`, clearing on navigation, on `×`, and after 15 s. The global toast host now uses
+   `collectLatest` (two messages used to queue into a minute of something stuck) and a tap dismisses it.
+4. **Model picker empty until Providers was visited** → `Catalog.refresh()` retries while the engine is still loading;
+   the picker's empty state fetches when it opens and offers `Reload`; the copy says `Settings → WideCode → Providers`.
+5. **`phone` snapping back** → `OpenCodeApi.mcpStatus()` read `row["status"]` as a *string*, but `/api/mcp` answers
+   `{status: {status, error}}`. Every server was therefore "disabled" and the reason was discarded. Now the object is
+   read, the error is kept, `connecting` shows as on, and the Connectors row shows the engine's reason. `PhoneBridge.start()`
+   returns whether the port bound (it used to fail in silence) and the screen refuses to ask the engine to dial a port
+   nobody is listening on.
+6. **`+ Add connector` dropping the request** → inline validation, a busy state, and a re-read of `/api/mcp` after the
+   two writes; a configuration the engine did not take is a sentence in the dialog.
+7. **`Failed · source` with no reason** → the card shows the record's `message` and offers `Retry` / `Remove`; the
+   catalog's Ghidra entry is now `github:samudoria/ghidra-headless-mcp` (PyGhidra in-process, `GHIDRA_INSTALL_DIR`
+   supplied), because the old one cloned a Ghidra *extension* that needs a running GUI; the installer now installs a
+   Python checkout with `uv` instead of running `npm install` on it; `builtin:phone` is seeded as installed, never
+   offered as something to add.
+8. **Plugins tab empty** → `PLUGINS` in the catalog (four real npm plugins, pure JavaScript); the skills.sh and MCP
+   registry cards each have their own search field instead of reusing the catalog query.
+9. **Blank skill sheet** → `GET /api/skill` carries no `content`; `Skills.readAt()` reads the `SKILL.md` the engine names,
+   and an unreadable one is a sentence rather than an empty frame.
+10. **Phone files not refreshing** → `ON_RESUME` observer re-reads `isExternalStorageManager()`; `RuntimeController.restartServer()`
+    stops, waits for the process to be gone, then starts, so the new `--bind` is not racing the old process.
+11. **`Install compilers` opening `(empty)`** → `installDevTools()` emits its command as the first line, reports a missing
+    Ubuntu, and returns a code instead of throwing out of the composable's coroutine.
+12. **Battery row** → live `isIgnoringBatteryOptimizations` status and `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` with
+    the package uri, falling back to the exemption list and then app settings.
+13. **Backup & move** → `Backup.exportTo()` with `ACTION_CREATE_DOCUMENT` (restore already used `ACTION_OPEN_DOCUMENT`),
+    so the archive can go to a USB stick or a cloud folder, not only to `Download/OpenCode`.
+14. **Sign-in wordmark** → the pixel canvas is 47 columns and its entry animation overshoots, so "widecode" arrived as
+    `WidE`. Sign-in now shows `BrandLockup`: the drawn mark plus a Material wordmark.
+15. **Memory / Agents** → an empty memory is a card with `Add memory` instead of a lone "You" dot; the agent's `Active`
+    pill sits in a `Row` beside `Edit` instead of on top of it.
+16. **Branding** → top-bar pill, `Settings → WideCode`, `WideCode account`, "Skills teach WideCode…", "WideCode can act on
+    this phone", `Running · WideCode 1.0.2`, notification titles. `User-Agent: opencode/…` and `x-opencode-client` stay:
+    they name the protocol, not the product.
+
+### The contract test grew with the release
+
+`LiveEngineContractTest` now also asserts: the model switch with the real reference (and a 400 for the old shape), a
+prompt accepted with that reference, plugins in the catalog, the Ghidra entry's source and requirements, `phone`
+installed without asking, and a connector that cannot connect carrying its reason in `/api/mcp`. The CI job already
+fails when the report shows zero tests or a skip, so a broken boot cannot look green.
+
 ## Operational notes
 
 - `targetSdk = 28` is intentional: PRoot executes binaries from `filesDir`, which Android forbids from API 29 up.

@@ -264,6 +264,34 @@ class OpenCodeApi(private val prefs: Prefs? = null, private val endpoint: Engine
     suspend fun todos(id: String, directory: String?): JsonArray = JsonArray(emptyList())
 
     /**
+     * A model reference, in the shape the engine's schema declares.
+     *
+     * `Model.Ref` is `{ id, providerID, variant? }` — the id, not `modelID`. This function exists because the switch
+     * used to send `{ providerID, modelID }`, and every send on a real phone died with
+     * `Missing key at ["model"]["id"]` before a single token was generated: the failure had nothing to do with the
+     * model, the account or the network, only with a field name. Messages *report* a model as `{modelID, providerID}`,
+     * which is where the wrong name came from; requests use `id`.
+     */
+    fun modelRef(providerID: String, modelID: String, variant: String? = null): JsonObject = ref(providerID, modelID, variant)
+
+    /**
+     * Points the session at a model before it is prompted.
+     *
+     * `POST /api/session/:id/model`, body `{"model": {id, providerID, variant?}}`. Public because the contract test
+     * drives it directly against a running engine: this is the request that failed on every send in 1.0.1, and it has
+     * to be provable without going through the whole send path.
+     */
+    suspend fun setSessionModel(
+        id: String,
+        directory: String?,
+        providerID: String,
+        modelID: String,
+        variant: String? = null,
+    ) {
+        call("POST", "/api/session/$id/model", dir(directory), buildJsonObject { put("model", modelRef(providerID, modelID, variant)) })
+    }
+
+    /**
      * Sends one prompt.
      *
      * A model or agent change is a separate call in v2 (`/model`, `/agent`): the prompt itself carries only what to
@@ -279,17 +307,7 @@ class OpenCodeApi(private val prefs: Prefs? = null, private val endpoint: Engine
         variant: String?,
         system: String? = null,
     ) {
-        if (!providerID.isNullOrBlank() && !modelID.isNullOrBlank()) {
-            call(
-                "POST", "/api/session/$id/model", dir(directory),
-                buildJsonObject {
-                    put("model", buildJsonObject {
-                        put("providerID", providerID); put("modelID", modelID)
-                        variant?.takeIf { it.isNotBlank() }?.let { put("variant", it) }
-                    })
-                },
-            )
-        }
+        if (!providerID.isNullOrBlank() && !modelID.isNullOrBlank()) setSessionModel(id, directory, providerID, modelID, variant)
         agent?.takeIf { it.isNotBlank() }?.let { name ->
             call("POST", "/api/session/$id/agent", dir(directory), buildJsonObject { put("agent", name) })
         }
@@ -572,22 +590,47 @@ class OpenCodeApi(private val prefs: Prefs? = null, private val endpoint: Engine
             )
         }
 
+    companion object {
+        /**
+         * `Model.Ref` as the engine's schema declares it: `{ id, providerID, variant? }`.
+         *
+         * On the companion so it can be tested without a server: this is the field name that broke every send on
+         * 1.0.1, and a pure function is the cheapest place to pin it down.
+         */
+        fun ref(providerID: String, modelID: String, variant: String? = null): JsonObject = buildJsonObject {
+            put("id", modelID)
+            put("providerID", providerID)
+            variant?.takeIf { it.isNotBlank() }?.let { put("variant", it) }
+        }
+    }
+
     /** Tool schemas for the context ring. v2 hands tools to the model rather than exposing a catalogue, so unknown. */
     suspend fun tools(providerId: String, modelId: String, directory: String?): JsonArray = JsonArray(emptyList())
 
-    /** MCP servers and their connection state, in the `{name: {status}}` shape the screens read. */
+    /**
+     * MCP servers and their connection state, in the `{name: {status, error?}}` shape the screens read.
+     *
+     * `GET /api/mcp` answers `{data: [{name, status: {status, error}}]}` — the state is an *object*, and it carries the
+     * reason a server is not running. This read used to take `row["status"]` as a string, which is never a string: every
+     * connector therefore came back "disabled", the switch on the Connectors screen snapped back to off with no reason
+     * under it, and the reason itself was thrown away one line before it could be shown.
+     */
     suspend fun mcpStatus(): JsonObject {
         val rows = V2.rows(optional("GET", "/api/mcp"))
         return buildJsonObject {
             rows.forEach { row ->
                 val name = row.str("name") ?: return@forEach
+                val state = row.obj("status") ?: row
+                val status = state.str("status") ?: row.str("status") ?: "disabled"
                 put(name, buildJsonObject {
-                    put("status", when (row.str("status")) {
-                        "connected" -> "connected"
-                        "failed" -> "failed"
-                        "needs_auth", "needs-auth" -> "needs_auth"
-                        else -> row.str("status") ?: "disabled"
+                    put("status", when (status) {
+                        "connected", "ready" -> "connected"
+                        "failed", "error" -> "failed"
+                        "needs_auth", "needs-auth", "needsAuth" -> "needs_auth"
+                        "connecting", "pending", "starting" -> "connecting"
+                        else -> status
                     })
+                    (state.str("error") ?: row.str("error"))?.takeIf { it.isNotBlank() }?.let { put("error", it) }
                 })
             }
         }

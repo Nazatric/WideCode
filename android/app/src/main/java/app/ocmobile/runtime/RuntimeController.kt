@@ -360,6 +360,24 @@ class RuntimeController(
         ContextCompat.startForegroundService(app, Intent(app, ServerService::class.java).setAction(ServerService.ACTION_START))
     }
 
+    /**
+     * Stops the engine, waits for the process to be gone, and starts it again.
+     *
+     * The order is the whole point: a start that races the old process's exit either finds the port still held or the
+     * old rootfs still mounted, and the mode the person just chose silently does not apply. Stops are asynchronous, so
+     * this waits for the state to leave Running instead of assuming it did.
+     */
+    fun restartServer() {
+        stopServer()
+        Graph.scope.launch(Dispatchers.IO) {
+            val deadline = System.currentTimeMillis() + 8_000
+            while (System.currentTimeMillis() < deadline && (process != null || state.value is RuntimeState.Running)) {
+                delay(150)
+            }
+            withContext(Dispatchers.Main) { startServer() }
+        }
+    }
+
     fun stopServer() {
         userStopped = true
         requestStop()
@@ -398,10 +416,23 @@ class RuntimeController(
      * about 250 MB) only when asked. Old uncompressed package lists go first, so the new ones are gzipped.
      */
     suspend fun installDevTools(compilers: Boolean = false, onLine: (String) -> Unit): Int {
-        Storage.slimApt(paths)
         val pkgs = if (compilers) "build-essential" else "git ripgrep curl ca-certificates openssh-client unzip less nano python3"
         val script = "rm -rf /var/lib/apt/lists/* && apt-get update && apt-get install -y --no-install-recommends $pkgs; rc=\$?; apt-get clean; exit \$rc"
-        return runGuest(listOf("/bin/bash", "-lc", script), onLine = onLine)
+        // The sheet that shows this opens on the first line, so it has to have one: an empty output box reads as a
+        // feature that did not run, and "Install compilers" was reported as exactly that.
+        onLine("apt-get update && apt-get install -y $pkgs")
+        onLine("This downloads from Ubuntu's archive; on a slow connection it takes a few minutes.")
+        if (!paths.proot.isFile) {
+            onLine("Ubuntu is not installed on this phone yet. Finish the setup, then run this again.")
+            return 2
+        }
+        return runCatching {
+            Storage.slimApt(paths)
+            runGuest(listOf("/bin/bash", "-lc", script), onLine = onLine)
+        }.getOrElse { error ->
+            onLine("Could not start: " + (error.message ?: error.javaClass.simpleName))
+            -1
+        }
     }
 
     fun resetRuntime() {

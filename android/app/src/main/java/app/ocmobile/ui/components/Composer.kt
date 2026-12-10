@@ -130,7 +130,7 @@ fun ComposerHost(
     onSend: () -> Unit,
     onStop: () -> Unit,
     sessionId: String? = null,
-    placeholder: String = "Chat with OpenCode…",
+    placeholder: String = "Chat with WideCode…",
     dashed: Boolean = false,
     modifier: Modifier = Modifier,
     onVoice: (() -> Unit)? = null,
@@ -696,7 +696,7 @@ fun ModelSheet(start: String = "main", onTeam: (() -> Unit)? = null, onDismiss: 
                 }
             }
             item { HiddenProvidersRow() }
-            if (providers.isEmpty()) item { Txt("No connected providers yet. Connect one in Settings → Providers.", color = c.textDim, modifier = Modifier.padding(24.dp)) }
+            if (providers.isEmpty()) item { ProvidersMissing() }
             if (claudeEd && current != null && (current.variantNames.isNotEmpty() || current.reasoning)) item {
                 Box(Modifier.padding(16.dp)) {
                     SettingsGroup {
@@ -856,7 +856,7 @@ private fun ClaudeModelMain(current: app.ocmobile.api.ModelInfo?, onDismiss: () 
     }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         if (featured.isEmpty()) {
-            Txt("No connected providers yet. Connect one in Settings → Providers.", color = c.textDim, modifier = Modifier.padding(24.dp))
+            ProvidersMissing()
         } else SettingsGroup {
             featured.forEach { (pid, m) ->
                 val sel = !prefs.megaArmed && prefs.providerId == pid && prefs.modelId == m.id
@@ -882,7 +882,7 @@ private fun ClaudeModelMain(current: app.ocmobile.api.ModelInfo?, onDismiss: () 
                 }
             }
         }
-        Txt("Free models share one daily limit per network. Connect more providers in Settings → Providers.", size = 15.sp, color = c.textDim, lineHeight = 21.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
+        Txt("Free models share one daily limit per network. Connect more providers in Settings → WideCode → Providers.", size = 15.sp, color = c.textDim, lineHeight = 21.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
         if (current != null && (current.variantNames.isNotEmpty() || current.reasoning)) {
             Box(Modifier.padding(bottom = 14.dp)) {
                 SettingsGroup {
@@ -983,4 +983,36 @@ private fun HoldMic(start: () -> Unit, finish: () -> Unit, size: Dp, bg: android
             },
         contentAlignment = Alignment.Center,
     ) { Ico(Ic.Mic, tint = tint, size = 24.dp, contentDescription = if (hold) "Dictate, or hold to talk" else "Dictate") }
+}
+
+/**
+ * "No connected providers yet" — and the reason it is on screen is usually that nothing has been asked yet.
+ *
+ * The server can answer `/api/provider` for seconds before the app gets round to it, and the picker used to show this
+ * message until the user happened to open Settings → Providers, whose screen fetched the list as a side effect. Opening
+ * the picker is the moment to fetch; the button is for when that fetch failed.
+ */
+@Composable
+private fun ProvidersMissing() {
+    val c = Oc.c
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (Graph.catalog.providers.value.isEmpty()) {
+            busy = true
+            Graph.catalog.refresh()
+            busy = false
+        }
+    }
+    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Txt(
+            if (busy) "Loading the models…" else "No connected providers yet.",
+            size = 15.sp, color = c.textDim, lineHeight = 21.sp,
+        )
+        if (!busy) Txt("Connect one in Settings → WideCode → Providers, or press Reload if you already have.", size = 14.sp, color = c.textDim, lineHeight = 20.sp)
+        app.ocmobile.ui.components.SmallButton(if (busy) "Loading…" else "Reload", {
+            if (busy) return@SmallButton
+            scope.launch { busy = true; Graph.catalog.refresh(); busy = false }
+        })
+    }
 }

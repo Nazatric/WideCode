@@ -160,7 +160,8 @@ describe("ExtensionService", () => {
       }),
       handler,
     )
-    expect(rows).toEqual([])
+    // The plugin is gone; the built-in phone bridge is still there, because it is not something removal can take away.
+    expect(rows.map((row) => row.id)).toEqual(["mcp:phone"])
     expect(calls.some((call) => call.what === "remove")).toBe(true)
   })
 
@@ -245,7 +246,9 @@ describe("ExtensionService", () => {
       harness().handler,
       records,
     )
-    expect(seen).toEqual([])
+    // The app's own bridge is the one thing that is always there: it needs no install, so it is listed from the first
+    // start rather than offered as something to add.
+    expect(seen.map((item) => item.id)).toEqual(["mcp:phone"])
     rmSync(dir, { recursive: true, force: true })
   })
 

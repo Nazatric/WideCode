@@ -114,7 +114,44 @@ fun MemoryScreen(nav: Nav) {
             IconBtn(Ic.Download, { scope.launch { runCatching { app.ocmobile.ui.components.OutFiles.save(ctx, Memory.exportZip(ctx)) } } })
         })
         if (!more) Box(Modifier.weight(1f).fillMaxWidth()) {
-            app.ocmobile.ui.components.MemoryGraphView(
+            if (shelves.isEmpty() && total == 0) {
+                // An empty graph is one dot labelled "You" in the middle of nothing, which reads as a broken screen
+                // rather than as an empty memory. The empty state says what this is, and offers the one action that
+                // makes it non-empty.
+                var newFact by remember { mutableStateOf("") }
+                var writing by remember { mutableStateOf(false) }
+                Column(Modifier.align(Alignment.Center).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    app.ocmobile.ui.components.EmptyState(
+                        Ic.Sparkle,
+                        "No saved memories yet",
+                        "WideCode keeps what you ask it to keep: preferences, decisions, the way you like things done. " +
+                            "Everything stays in this phone's memory folder and goes into a chat only when it fits.",
+                    )
+                    if (writing) {
+                        Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            app.ocmobile.ui.components.OcTextField(
+                                newFact, { newFact = it },
+                                placeholder = "E.g. Use British spelling; my dog is called Ollie",
+                                singleLine = false, minLines = 2,
+                            )
+                            app.ocmobile.ui.components.Pill(
+                                "Save",
+                                {
+                                    val text = newFact.trim()
+                                    if (text.isNotEmpty()) {
+                                        Memory.addFact(File(Memory.dir(), "about-me.md"), text)
+                                        newFact = ""; writing = false; rev++
+                                    }
+                                },
+                                Modifier.fillMaxWidth(),
+                                enabled = newFact.isNotBlank(),
+                            )
+                        }
+                    } else {
+                        app.ocmobile.ui.components.Pill("Add memory", { writing = true }, Modifier.padding(horizontal = 24.dp).fillMaxWidth())
+                    }
+                }
+            } else app.ocmobile.ui.components.MemoryGraphView(
                 Memory.dir(), File(ctx.filesDir, "memory-graph-seen"), rev,
                 app.ocmobile.ui.components.GraphColors(c.border, c.text, c.textDim, c.accent, c.text.copy(alpha = 0.75f), c.bg),
                 onSelect = { picked = it },
@@ -147,7 +184,7 @@ fun MemoryScreen(nav: Nav) {
                 Spacer(Modifier.height(8.dp))
                 Txt(
                     if (!enabled) "Memory is off — OpenCode neither reads nor saves it"
-                    else if (bytes > Memory.MAP_LIMIT) "${kb(bytes)}, too much for every chat: chats get a map of it, and OpenCode opens the shelves it needs"
+                    else if (bytes > Memory.MAP_LIMIT) "${kb(bytes)}, too much for every chat: chats get a map of it, and WideCode opens the shelves it needs"
                     else "${kb(bytes)}, loaded into every chat, so OpenCode answers without opening files",
                     size = 13.sp, color = c.textDim, lineHeight = 18.sp,
                 )
@@ -189,7 +226,7 @@ fun MemoryScreen(nav: Nav) {
                 }
             }
             Txt(
-                if (topics.isEmpty()) "Nothing picked — OpenCode files facts on any topic." else "OpenCode keeps only these shelves.",
+                if (topics.isEmpty()) "Nothing picked — WideCode files facts on any topic." else "WideCode keeps only these shelves.",
                 Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp), size = 13.sp, color = c.textDim,
             )
 

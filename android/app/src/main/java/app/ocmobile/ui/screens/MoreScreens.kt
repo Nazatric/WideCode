@@ -145,10 +145,20 @@ fun ConnectorsScreen(nav: Nav) {
                 } else {
                     SettingsGroup {
                         s.forEach { (name, v) ->
-                            val st = (v as? JsonObject)?.str("status") ?: "unknown"
-                            val on = st == "connected"
+                            val state = v as? JsonObject
+                            val st = state?.str("status") ?: "unknown"
+                            // "connecting" is on: the switch is what the user asked for, and it stays right while the
+                            // handshake runs instead of flicking back and forth.
+                            val on = st == "connected" || st == "connecting"
+                            val why = state?.str("error")?.takeIf { it.isNotBlank() }
                             val subtitle = failures[name] ?: listOfNotNull(
-                                (v as? JsonObject)?.str("error") ?: st.replace('_', ' '),
+                                why ?: when (st) {
+                                    "connected" -> "connected"
+                                    "connecting" -> "connecting…"
+                                    "needs_auth" -> "needs a sign-in"
+                                    "failed" -> "failed"
+                                    else -> st.replace('_', ' ')
+                                },
                                 ConnectorSecrets.summary(name),
                             ).joinToString(" · ")
                             SettingsRow(name, subtitle = subtitle, icon = Ic.Puzzle, trailing = {
@@ -160,11 +170,16 @@ fun ConnectorsScreen(nav: Nav) {
                                         val known = Extensions.installed.value.firstOrNull { it.kind == "mcp" && it.name == name }
                                         runCatching {
                                             // The phone connector is this app's own bridge: it owns the socket and the
-                                            // token, so switching it on has to write that entry before the engine is
-                                            // asked to dial it. Without this the engine dialled a port nobody bound.
+                                            // token, so switching it on has to prove the bridge is listening and write
+                                            // the entry before the engine is asked to dial it.
                                             if (name == app.ocmobile.data.PhoneBridge.NAME) {
+                                                if (want && !app.ocmobile.data.PhoneBridge.start()) {
+                                                    throw IllegalStateException(
+                                                        "The app's bridge could not listen on 127.0.0.1:${app.ocmobile.data.PhoneBridge.PORT}. " +
+                                                            "Another app may be holding that port; close it and try again.",
+                                                    )
+                                                }
                                                 Graph.prefs.phoneTools = want
-                                                app.ocmobile.data.PhoneBridge.start()
                                                 runCatching { app.ocmobile.data.PhoneBridge.register() }
                                             }
                                             if (known != null) Extensions.toggle(known.id, want)
@@ -172,10 +187,19 @@ fun ConnectorsScreen(nav: Nav) {
                                             // A connector with saved secrets is started by handing them over again: the
                                             // engine's config does not carry them, so a plain connect would start it bare.
                                             if (want) ConnectorSecrets.connect(name)
+                                            // The engine's verdict is the answer, not the absence of an exception: a
+                                            // connector that fails to connect answers 200 with status "failed" and the
+                                            // reason, and that is exactly what the row has to show.
+                                            if (want && known != null) {
+                                                val record = Extensions.installed.value.firstOrNull { it.id == known.id }
+                                                val reason = record?.error ?: record?.status?.takeIf { it == "failed" }
+                                                if (record?.status != null && record.status != "connected" && record.status != "connecting") {
+                                                    throw IllegalStateException(reason ?: "The engine did not connect $name")
+                                                }
+                                            }
                                         }.onFailure {
                                             val reason = it.message?.takeIf { m -> m.isNotBlank() } ?: "Could not switch $name"
                                             failures = failures + (name to reason)
-                                            Graph.chats.toasts.tryEmit(reason)
                                         }
                                         load()
                                     }
@@ -193,36 +217,64 @@ fun ConnectorsScreen(nav: Nav) {
 
 @Composable
 private fun AddConnectorDialog(onDone: () -> Unit) {
+    val c = Oc.c
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("remote") }
     var target by remember { mutableStateOf("") }
     var secrets by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    OcDialog("Add connector", onDone, "Add", {
-        val server = name.trim()
+    var busy by remember { mutableStateOf(false) }
+
+    /**
+     * Validates, then adds.
+     *
+     * The dialog used to close on any submission and say nothing: an empty name produced a `PUT` for a server called
+     * "", the engine answered something the screen never showed, and the list did not change. Every way this can fail
+     * now ends in a sentence inside the dialog, and the button says what it is doing while it happens.
+     */
+    fun submit() {
+        if (busy) return
+        val server = name.trim().lowercase().replace(Regex("[^a-z0-9_-]+"), "-").trim('-')
+        when {
+            server.isBlank() -> { error = "Give the connector a name, for example github."; return }
+            kind == "remote" && !target.trim().let { it.startsWith("http://") || it.startsWith("https://") } ->
+                { error = "A remote connector needs the address of its MCP endpoint, starting with http:// or https://."; return }
+            kind == "local" && target.trim().isBlank() ->
+                { error = "A local connector needs the command that starts it, for example npx -y some-server."; return }
+        }
         val (values, bad) = ConnectorSecrets.parse(secrets)
         if (bad.isNotEmpty()) {
             // A line that is neither KEY=VALUE nor Name: value is not guessed at, because guessing wrong hides a token
             // in a header nobody sends.
             error = "Not a KEY=VALUE line: ${bad.first()}"
-        } else {
-            val cfg = if (kind == "remote") buildJsonObject { put("type", "remote"); put("url", target.trim()); put("enabled", true) }
-            else buildJsonObject {
-                put("type", "local"); put("enabled", true)
-                putJsonArray("command") { target.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.forEach { add(JsonPrimitive(it)) } }
-            }
-            scope.launch {
-                runCatching {
-                    // Two calls on purpose: the file gets the entry without the values, and the running engine gets
-                    // them in memory, where a connected server needs them and a copied config cannot find them.
-                    ConnectorSecrets.put(server, values)
-                    Graph.api.patchConfig(buildJsonObject { put("mcp", buildJsonObject { put(server, cfg) }) })
-                    Graph.api.mcpAdd(server, ConnectorSecrets.inject(server, cfg))
-                }.onSuccess { onDone() }.onFailure { error = it.message }
-            }
+            return
         }
-    }) {
+        val cfg = if (kind == "remote") buildJsonObject { put("type", "remote"); put("url", target.trim()); put("enabled", true) }
+        else buildJsonObject {
+            put("type", "local"); put("enabled", true)
+            putJsonArray("command") { target.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.forEach { add(JsonPrimitive(it)) } }
+        }
+        busy = true
+        error = null
+        scope.launch {
+            runCatching {
+                // Two calls on purpose: the file gets the entry without the values, and the running engine gets
+                // them in memory, where a connected server needs them and a copied config cannot find them.
+                ConnectorSecrets.put(server, values)
+                Graph.api.patchConfig(buildJsonObject { put("mcp", buildJsonObject { put(server, cfg) }) })
+                Graph.api.mcpAdd(server, ConnectorSecrets.inject(server, cfg))
+                // Read it back: a configuration the engine did not actually take is the failure this dialog exists to
+                // report, and the list behind it is refreshed from the engine rather than from hope.
+                Extensions.refresh()
+                val seen = runCatching { Graph.api.mcpStatus() }.getOrNull()?.keys?.contains(server) == true
+                if (!seen) throw IllegalStateException("The engine accepted the request but does not list \"$server\". Check Settings → WideCode → Local server and its log.")
+            }.onSuccess { onDone() }.onFailure { error = it.message?.takeIf { m -> m.isNotBlank() } ?: "The engine did not accept it" }
+            busy = false
+        }
+    }
+
+    OcDialog("Add connector", { if (!busy) onDone() }, if (busy) "Adding…" else "Add", { submit() }) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OcTextField(name, { name = it }, placeholder = "Name (e.g. github)")
             Segmented(listOf("remote" to "Remote URL", "local" to "Local command"), kind, { kind = it })
@@ -238,9 +290,14 @@ private fun AddConnectorDialog(onDone: () -> Unit) {
             Txt(
                 "Secrets are sealed with the phone's Keystore and handed to the engine only while the connector runs; " +
                     "the config file keeps the command, not the values.",
-                size = 13.sp, color = Oc.c.textDim, lineHeight = 18.sp,
+                size = 13.sp, color = c.textDim, lineHeight = 18.sp,
             )
-            error?.let { Txt(it, size = 14.sp, color = Oc.c.danger) }
+            error?.let { Txt(it, size = 14.sp, color = c.danger, lineHeight = 19.sp) }
+            if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
+                Spinner(16.dp)
+                Spacer(Modifier.width(10.dp))
+                Txt("Adding…", size = 14.sp, color = c.textDim)
+            }
         }
     }
 }
@@ -263,6 +320,18 @@ fun ServerScreen(nav: Nav) {
     var space by remember { mutableStateOf<app.ocmobile.runtime.StorageUse?>(null) }
     var cleaning by remember { mutableStateOf(false) }
     var spaceInfo by remember { mutableStateOf(false) }
+    var battery by remember { mutableStateOf(false) }
+    // Re-read the exemption whenever the screen comes back: Android's dialog does not tell us what was chosen, and the
+    // row used to open a generic settings screen that said nothing about this app.
+    var unrestrictedNow by remember { mutableStateOf(unrestricted(ctx)) }
+    val batteryOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(batteryOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) unrestrictedNow = unrestricted(ctx)
+        }
+        batteryOwner.lifecycle.addObserver(observer)
+        onDispose { batteryOwner.lifecycle.removeObserver(observer) }
+    }
     fun measure() = scope.launch { space = kotlinx.coroutines.withContext(Dispatchers.IO) { app.ocmobile.runtime.Storage.measure(Graph.runtime.paths) } }
     LaunchedEffect(Unit) { measure() }
 
@@ -271,7 +340,7 @@ fun ServerScreen(nav: Nav) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 32.dp)) {
             Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(Oc.round(24.dp)).background(c.surface).padding(20.dp)) {
                 val (label, color) = when (val s = rt) {
-                    is RuntimeState.Running -> "Running · OpenCode ${s.version}" to c.ok
+                    is RuntimeState.Running -> "Running · WideCode ${s.version}" to c.ok
                     is RuntimeState.Starting -> "Starting…" to c.warn
                     is RuntimeState.Crashed -> s.message to c.danger
                     else -> "Stopped" to c.textDim
@@ -317,9 +386,12 @@ fun ServerScreen(nav: Nav) {
                 }
                 SettingsRow("Install dev tools", subtitle = "git, ripgrep, curl, python3, about 120 MB", icon = Ic.Terminal, onClick = { install(false) })
                 SettingsRow("Install compilers", subtitle = "gcc, g++, make for building code, about 250 MB", icon = Ic.Terminal, onClick = { install(true) })
-                SettingsRow("Don't kill the server in background", subtitle = "Exempt the app from battery optimization", icon = Ic.Zap, onClick = {
-                    ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                })
+                SettingsRow(
+                    "Battery",
+                    subtitle = if (unrestrictedNow) "Unrestricted · Android may not stop the server" else "Restricted · Android can stop the server while it is idle",
+                    icon = Ic.Zap,
+                    onClick = { battery = true },
+                )
                 // Only when the image here really came from an older base: this deletes Ubuntu to replace it, so it
                 // is never shown on a guess and never happens on its own.
                 if (refreshable) SettingsRow("Refresh Ubuntu", subtitle = "This image was built from an older base. Refreshing deletes Ubuntu and everything inside it.", icon = Ic.Download, onClick = { refresh = true })
@@ -334,6 +406,46 @@ fun ServerScreen(nav: Nav) {
         }
     }
 
+    if (battery) {
+        OcDialog("Battery", { battery = false }) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Txt(
+                    if (unrestrictedNow) "Unrestricted: Android will not stop the server to save power."
+                    else "Restricted: Android may stop the server while the phone is idle. The app then has to start it again.",
+                    size = 15.sp, color = if (unrestrictedNow) Oc.c.ok else Oc.c.danger, lineHeight = 21.sp,
+                )
+                if (!unrestrictedNow) {
+                    Pill("Ask Android", {
+                        battery = false
+                        // The direct request is the one that shows this app's own switch. Not every build has it —
+                        // some ROMs remove it — so the list of apps is the fallback, and app settings the last resort.
+                        val asked = runCatching {
+                            ctx.startActivity(
+                                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }.isSuccess
+                        if (!asked) {
+                            val listed = runCatching {
+                                ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }.isSuccess
+                            if (!listed) runCatching {
+                                ctx.startActivity(
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        }
+                    }, Modifier.fillMaxWidth())
+                }
+                Txt(
+                    "A phone that keeps the app unrestricted still kills long background processes on some builds; the " +
+                        "Local server screen has the developer-options switch for that.",
+                    size = 13.sp, color = Oc.c.textDim, lineHeight = 18.sp,
+                )
+            }
+        }
+    }
     if (showLog) LogSheet(log) { showLog = false }
     tools?.let { lines -> LogSheet(lines, "Installing tools") { tools = null } }
     if (spaceInfo) space?.let { u ->
@@ -528,3 +640,9 @@ fun AboutScreen(nav: Nav) {
 
 /** "310 MB", "1.2 GB". */
 private fun mbs(n: Long) = if (n >= 1_000_000_000) String.format(java.util.Locale.getDefault(), "%.1f GB", n / 1e9) else "${n / 1_000_000} MB"
+
+/** Whether Android has exempted this app from battery optimisation right now. */
+private fun unrestricted(ctx: android.content.Context): Boolean = runCatching {
+    (ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager)
+        .isIgnoringBatteryOptimizations(ctx.packageName)
+}.getOrDefault(false)

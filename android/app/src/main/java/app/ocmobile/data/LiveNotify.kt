@@ -123,7 +123,7 @@ object LiveNotify {
     private fun show(sid: String) {
         val r = runs[sid] ?: return
         if (!Graph.prefs.liveNotify || Graph.chats.foreground || Graph.chats.isIncognito(sid)) { nm.cancel(liveId(sid)); return }
-        val title = Graph.chats.session(sid)?.displayTitle?.ifBlank { null } ?: "OpenCode"
+        val title = Graph.chats.session(sid)?.displayTitle?.ifBlank { null } ?: "WideCode"
         val counts = listOfNotNull(
             "${r.steps} ${t(if (r.steps == 1) "step" else "steps")}",
             r.files.size.takeIf { it > 0 }?.let { "$it ${t(if (it == 1) "file" else "files")}" },
@@ -134,7 +134,7 @@ object LiveNotify {
             .setUsesChronometer(true).setWhen(r.started).setShowWhen(true)
             .setContentIntent(openChat(sid))
             .addAction(Notification.Action.Builder(null, t("Stop"), action("stop", "", sid, Graph.chats.session(sid)?.directory)).build())
-            .setPublicVersion(Notification.Builder(ctx, CH_LIVE).setSmallIcon(R.drawable.ic_stat).setContentTitle(t("OpenCode is working")).setContentText(counts).build())
+            .setPublicVersion(Notification.Builder(ctx, CH_LIVE).setSmallIcon(R.drawable.ic_stat).setContentTitle(t("WideCode is working")).setContentText(counts).build())
             .setProgress(0, 0, true)
         if (Build.VERSION.SDK_INT >= 36) {
             // Android 16: Live Update, a chip in the status bar and a spot at the top of the shade
@@ -154,12 +154,12 @@ object LiveNotify {
             "external_directory" -> t("Work outside the project:") + " " + req.patterns.joinToString(", ")
             else -> req.permission.replaceFirstChar { it.uppercase() } + " " + req.patterns.joinToString(", ")
         }.take(300)
-        val title = Graph.chats.session(req.sessionID)?.displayTitle?.ifBlank { null } ?: "OpenCode"
+        val title = Graph.chats.session(req.sessionID)?.displayTitle?.ifBlank { null } ?: "WideCode"
         nm.notify(askId(req.id), Notification.Builder(ctx, CH_ASK)
-            .setSmallIcon(R.drawable.ic_stat).setContentTitle(t("OpenCode needs your OK")).setContentText(what).setSubText(title)
+            .setSmallIcon(R.drawable.ic_stat).setContentTitle(t("WideCode needs your OK")).setContentText(what).setSubText(title)
             .setStyle(Notification.BigTextStyle().bigText(what))
             .setCategory(Notification.CATEGORY_REMINDER).setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(Notification.Builder(ctx, CH_ASK).setSmallIcon(R.drawable.ic_stat).setContentTitle(t("OpenCode needs your OK")).build())
+            .setPublicVersion(Notification.Builder(ctx, CH_ASK).setSmallIcon(R.drawable.ic_stat).setContentTitle(t("WideCode needs your OK")).build())
             .setContentIntent(openChat(req.sessionID)).setAutoCancel(true)
             .addAction(Notification.Action.Builder(null, t("Allow"), action("once", req.id, req.sessionID, dir)).build())
             .addAction(Notification.Action.Builder(null, t("Always"), action("always", req.id, req.sessionID, dir)).build())
@@ -169,9 +169,9 @@ object LiveNotify {
 
     private fun question(p: kotlinx.serialization.json.JsonObject) {
         val q = app.ocmobile.api.parseQuestion(p)
-        val text = q.questions.firstOrNull()?.question ?: t("OpenCode has a question")
+        val text = q.questions.firstOrNull()?.question ?: t("WideCode has a question")
         nm.notify(askId(q.id), Notification.Builder(ctx, CH_ASK)
-            .setSmallIcon(R.drawable.ic_stat).setContentTitle(t("OpenCode is asking you")).setContentText(text)
+            .setSmallIcon(R.drawable.ic_stat).setContentTitle(t("WideCode is asking you")).setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text)).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(openChat(q.sessionID)).setAutoCancel(true).build())
     }

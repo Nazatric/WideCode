@@ -23,11 +23,19 @@ class Catalog(private val api: OpenCodeApi, private val prefs: Prefs, private va
     }
 
     suspend fun refresh() {
-        runCatching {
-            val r = api.connectedProviders()
-            providers.value = r.providers.sortedWith(compareBy({ rank(it.id) }, { it.name }))
-            defaults = r.default
-            loaded.value = true
+        // The first ask can land while the engine is still loading its providers: it answers with an empty list, and an
+        // empty list was indistinguishable from "nothing is connected". Retrying here is what makes the model picker
+        // fill in by itself instead of waiting for the user to visit Settings → Providers and back.
+        for (attempt in 0 until 3) {
+            val answered = runCatching {
+                val r = api.connectedProviders()
+                providers.value = r.providers.sortedWith(compareBy({ rank(it.id) }, { it.name }))
+                defaults = r.default
+                loaded.value = true
+                r.providers.isNotEmpty()
+            }.getOrDefault(false)
+            if (answered) break
+            if (attempt < 2) kotlinx.coroutines.delay(600)
         }
         runCatching { agents.value = api.agents().filter { !it.hidden && it.mode != "subagent" } }
         runCatching { commands.value = api.commands().sortedWith(compareBy({ if (it.source == "skill") 0 else 1 }, { it.name })) }

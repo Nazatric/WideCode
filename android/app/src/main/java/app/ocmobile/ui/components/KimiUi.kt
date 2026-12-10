@@ -114,7 +114,7 @@ fun KimiModelPill(onClick: () -> Unit) {
             Spacer(Modifier.width(7.dp))
             Txt("beta", size = 15.sp, color = c.textDim, maxLines = 1)
         } else {
-            Txt("OpenCode", size = 17.sp, maxLines = 1)   // the model runs through OpenCode, so that's what we say, in any look
+            Txt("WideCode", size = 17.sp, maxLines = 1)   // the top-bar pill names the app
             Spacer(Modifier.width(7.dp))
             Txt(name.removeSuffix(" Free"), Modifier.weight(1f, fill = false), size = 17.sp, color = c.textDim, maxLines = 1)
         }

@@ -60,16 +60,57 @@ export function run(argv: ReadonlyArray<string>, timeoutMs = 30 * 60_000): Effec
   )
 }
 
-/** Reads a repository's own entry point so a `github:` install does not have to guess a binary name. */
-async function repositoryCommand(directory: string): Promise<ReadonlyArray<string>> {
-  const manifest = JSON.parse(await fs.readFile(path.join(directory, "package.json"), "utf8")) as {
-    bin?: string | Record<string, string>
-    main?: string
+const exists = (file: string) =>
+  fs.stat(file).then(
+    () => true,
+    () => false,
+  )
+
+/** `[project.scripts]` from a `pyproject.toml`, lowest-effort parse: the first `name = "module:function"` under it. */
+function pyprojectScript(text: string): string | undefined {
+  const lines = text.split("\n")
+  const at = lines.findIndex((line) => /^\s*\[project\.scripts\]\s*$/.test(line))
+  if (at < 0) return undefined
+  for (const line of lines.slice(at + 1)) {
+    if (/^\s*\[/.test(line)) return undefined
+    const match = /^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*=/.exec(line)
+    if (match?.[1]) return match[1]
   }
-  const bin = typeof manifest.bin === "string" ? manifest.bin : manifest.bin ? Object.values(manifest.bin)[0] : undefined
-  const entry = bin ?? manifest.main
-  if (!entry) throw new Error("this repository has no bin or main in package.json, so there is nothing to start")
-  return ["/usr/bin/node", path.join(directory, entry)]
+  return undefined
+}
+
+/**
+ * Reads a repository's own entry point so a `github:` install does not have to guess a binary name.
+ *
+ * Two shapes exist in the wild and the installer used to know only the first: a Node checkout with `bin`/`main`, and a
+ * Python one whose `pyproject.toml` names a console script. A Python repository read as Node produced "no bin or main in
+ * package.json" — a reason that described the installer, not the repository.
+ */
+async function repositoryCommand(directory: string): Promise<ReadonlyArray<string>> {
+  if (await exists(path.join(directory, "package.json"))) {
+    const manifest = JSON.parse(await fs.readFile(path.join(directory, "package.json"), "utf8")) as {
+      bin?: string | Record<string, string>
+      main?: string
+    }
+    const bin = typeof manifest.bin === "string" ? manifest.bin : manifest.bin ? Object.values(manifest.bin)[0] : undefined
+    const entry = bin ?? manifest.main
+    if (!entry) throw new Error("this repository has no bin or main in package.json, so there is nothing to start")
+    return ["/usr/bin/node", path.join(directory, entry)]
+  }
+  const venv = path.join(directory, ".venv", "bin")
+  const python = path.join(venv, "python")
+  if (await exists(path.join(directory, "pyproject.toml"))) {
+    const script = pyprojectScript(await fs.readFile(path.join(directory, "pyproject.toml"), "utf8"))
+    if (script && (await exists(path.join(venv, script)))) return [path.join(venv, script)]
+  }
+  // No console script: a repository whose entry point is a module the README names is still startable by file.
+  for (const candidate of ["ghidra_headless_mcp.py", "server.py", "main.py", "mcp_server.py"]) {
+    if (await exists(path.join(directory, candidate))) return [python, path.join(directory, candidate)]
+  }
+  const scripts = await fs.readdir(venv).catch(() => [] as string[])
+  const first = scripts.filter((name) => name !== "python" && !name.startsWith("python3") && !name.startsWith("activate")).sort()[0]
+  if (first) return [path.join(venv, first)]
+  throw new Error("this repository has no package.json bin and no Python console script, so there is nothing to start")
 }
 
 /**
@@ -167,11 +208,35 @@ export const makeHandler = Effect.fn("Extensions.makeHandler")(function* () {
         const clone = yield* run(["/usr/bin/git", "clone", "--depth", "1", ...(source?.kind === "github" && source.ref ? ["--branch", source.ref] : []), url, repository.directory])
         if (!clone.ok) return yield* Effect.fail(new Error(`git clone failed: ${clone.output.split("\n").filter(Boolean).pop()}`))
         yield* progress("Installing the repository's packages")
-        const install = yield* run([...repository.install])
-        if (!install.ok) return yield* Effect.fail(new Error(`npm install failed: ${install.output.split("\n").filter(Boolean).pop()}`))
+        // What to install is the checkout's own answer, not the plan's assumption: a Node repository gets npm, a Python
+        // one gets a virtual environment with its requirements. Both are installed into the checkout, so removing the
+        // extension removes them too.
+        const layout = yield* Effect.promise(async () => ({
+          node: await exists(path.join(repository.directory, "package.json")),
+          python:
+            (await exists(path.join(repository.directory, "pyproject.toml"))) ||
+            (await exists(path.join(repository.directory, "requirements.txt"))) ||
+            (await exists(path.join(repository.directory, "setup.py"))),
+          requirements: await exists(path.join(repository.directory, "requirements.txt")),
+        }))
+        if (layout.python && !layout.node) {
+          const venv = path.join(repository.directory, ".venv")
+          const made = yield* run(["/root/.local/bin/uv", "venv", "--python", "3.12", venv])
+          if (!made.ok) return yield* Effect.fail(new Error(`uv venv failed: ${made.output.split("\n").filter(Boolean).pop()}`))
+          const target = layout.requirements ? ["-r", path.join(repository.directory, "requirements.txt")] : ["-e", repository.directory]
+          const installed = yield* run(["/root/.local/bin/uv", "pip", "install", "--python", path.join(venv, "python"), ...target])
+          if (!installed.ok) return yield* Effect.fail(new Error(`pip install failed: ${installed.output.split("\n").filter(Boolean).pop()}`))
+        } else {
+          const install = yield* run([...repository.install])
+          if (!install.ok) return yield* Effect.fail(new Error(`npm install failed: ${install.output.split("\n").filter(Boolean).pop()}`))
+        }
         const command = yield* Effect.tryPromise({ try: () => repositoryCommand(repository.directory), catch: (error) => new Error(String(error)) })
         yield* progress("Writing the MCP entry")
-        const entry: Mcp.ServerConfig = { type: "local", command: [...command] }
+        const entry: Mcp.ServerConfig = {
+          type: "local",
+          command: [...command],
+          ...(repository.environment ? { environment: { ...repository.environment } } : {}),
+        }
         yield* mcp.add(plan.name, entry)
         const saved = yield* Effect.promise(() => persist(plan.name, entry))
         yield* progress("Saving it to opencode.jsonc", saved)

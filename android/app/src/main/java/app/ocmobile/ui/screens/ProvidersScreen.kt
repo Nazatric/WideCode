@@ -80,7 +80,7 @@ fun ProvidersScreen(nav: Nav) {
             item {
                 Box(Modifier.padding(top = 4.dp)) {
                     SettingsGroup {
-                        SettingsRow("Free models", subtitle = "Copilot and OpenCode's free ones", icon = Ic.Sparkle, chevron = true, onClick = { nav.push(app.ocmobile.ui.Route.Login) })
+                        SettingsRow("Free models", subtitle = "Copilot and WideCode's free ones", icon = Ic.Sparkle, chevron = true, onClick = { nav.push(app.ocmobile.ui.Route.Login) })
                         SettingsRow("Your own server", subtitle = "Ollama, vLLM, LM Studio, any OpenAI or Anthropic API", icon = Ic.Server, chevron = true, onClick = { custom = "custom" })
                         SettingsRow("Pollinations key", subtitle = "Pollinations works again with a key", icon = Ic.Key, chevron = true, onClick = { custom = "pollinations" })
                     }

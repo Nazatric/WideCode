@@ -97,7 +97,7 @@ fun GitHubScreen(nav: Nav) {
                         SettingsGroup {
                             SettingsRow("Commits as", subtitle = identity?.let { "${it.first} <${it.second}>" } ?: "…", icon = Ic.Git)
                             SettingsRow("No AI co-authors", subtitle = "Commits and pull requests are yours alone", icon = Ic.User)
-                            SettingsRow("What OpenCode can do", subtitle = "Clone, commit, push, open pull requests, issues and releases with gh", icon = Ic.GitHub)
+                            SettingsRow("What WideCode can do", subtitle = "Clone, commit, push, open pull requests, issues and releases with gh", icon = Ic.GitHub)
                         }
                         Spacer(Modifier.height(18.dp))
                         Txt(
@@ -116,7 +116,7 @@ fun GitHubScreen(nav: Nav) {
                         Txt("Connect GitHub", size = 24.sp, weight = FontWeight.Medium, family = mono)
                         Spacer(Modifier.height(8.dp))
                         Txt(
-                            "Sign in once. Then OpenCode can clone your repositories, edit them, commit, push and open pull requests — as you, with no co-authors.",
+                            "Sign in once. Then WideCode can clone your repositories, edit them, commit, push and open pull requests — as you, with no co-authors.",
                             size = 15.sp, color = c.textDim, lineHeight = 21.sp, align = TextAlign.Center,
                         )
                         (st as? GitHub.State.Failed)?.let {

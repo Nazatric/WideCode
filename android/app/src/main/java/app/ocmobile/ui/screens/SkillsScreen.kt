@@ -132,11 +132,11 @@ fun SkillsScreen(nav: Nav) {
         TopBar("Skills", left = { IconBtn(Ic.Back, { nav.pop() }) }, right = { IconBtn(Ic.Plus, { nav.push(Route.SkillEdit("")) }) })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 32.dp)) {
             Txt(
-                "Skills teach OpenCode how to do a job your way. It loads one when the task fits, or when you type /name in the chat.",
+                "Skills teach WideCode how to do a job your way. It loads one when the task fits, or when you type /name in the chat.",
                 Modifier.padding(horizontal = 20.dp).padding(bottom = 14.dp), size = 15.sp, color = c.textDim, lineHeight = 21.sp,
             )
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AddTile(Ic.Chat, "Create in chat", "Describe it, OpenCode writes it", Modifier.weight(1f)) { chat() }
+                AddTile(Ic.Chat, "Create in chat", "Describe it, WideCode writes it", Modifier.weight(1f)) { chat() }
                 AddTile(Ic.Edit, "Write it", "Name, when to use, steps", Modifier.weight(1f)) { nav.push(Route.SkillEdit("")) }
             }
             Spacer(Modifier.height(10.dp))
@@ -255,8 +255,17 @@ fun SkillEditScreen(arg: String, nav: Nav) {
     var desc by remember { mutableStateOf(existing?.description.orEmpty()) }
     var body by remember { mutableStateOf(existing?.body.orEmpty()) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var bodyError by remember(arg) { mutableStateOf<String?>(null) }
     if (builtIn) LaunchedEffect(arg) {
-        runCatching { Graph.api.skills() }.getOrNull()?.firstOrNull { it.name == name }?.let { desc = it.description.orEmpty(); body = Skills.parse(it.content.orEmpty()).third }
+        val item = runCatching { Graph.api.skills() }.getOrNull()?.firstOrNull { it.name == name }
+        if (item != null) {
+            desc = item.description.orEmpty()
+            // The list has no body; the file does. A built-in skill that could not be read is a sentence, not a blank
+            // card.
+            val text = Skills.readAt(item.location.orEmpty())
+            if (text == null) bodyError = "WideCode could not open ${item.name}'s SKILL.md on this phone."
+            else body = Skills.parse(text).third
+        } else bodyError = "The engine does not list a skill called “$name” any more."
     }
     val dirty = name != (existing?.name ?: "") || desc != existing?.description.orEmpty() || body != existing?.body.orEmpty()
     fun save(then: (String) -> Unit = {}) {
@@ -275,8 +284,18 @@ fun SkillEditScreen(arg: String, nav: Nav) {
         )
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (builtIn) {
-                Txt(desc, size = 15.sp, color = c.textDim, lineHeight = 21.sp)
-                Box(Modifier.fillMaxWidth().skillCard().padding(16.dp)) { Txt(body, size = 13.sp, family = Oc.mono, lineHeight = 19.sp) }
+                if (desc.isNotBlank()) Txt(desc, size = 15.sp, color = c.textDim, lineHeight = 21.sp)
+                if (body.isNotBlank()) {
+                    Box(Modifier.fillMaxWidth().skillCard().padding(16.dp)) {
+                        Txt(body, size = 13.sp, family = Oc.mono, lineHeight = 19.sp)
+                    }
+                } else {
+                    // No empty frame: say what happened and where to look.
+                    Txt(
+                        bodyError ?: "Reading the instructions…",
+                        size = 14.sp, color = if (bodyError != null) c.danger else c.textDim, lineHeight = 20.sp,
+                    )
+                }
                 return@Column
             }
             Label("Name")

@@ -61,7 +61,6 @@ import app.ocmobile.ui.Route
 import app.ocmobile.ui.components.Ico
 import app.ocmobile.ui.components.IconBtn
 import app.ocmobile.ui.components.Heading
-import app.ocmobile.ui.components.PixelWordmark
 import app.ocmobile.ui.components.Spinner
 import app.ocmobile.ui.components.Txt
 import app.ocmobile.ui.components.tap
@@ -93,7 +92,7 @@ fun LoginScreen(nav: Nav) {
     Column(Modifier.fillMaxSize().screenBackdrop("LoginScreen1").statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
         Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) { IconBtn(Ic.Close, { leave() }) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            PixelWordmark(Modifier.padding(horizontal = 12.dp))
+            app.ocmobile.ui.components.BrandLockup()
             Spacer(Modifier.height(32.dp))
             Rise(shown, 1) { Heading("Code and chat, right on your phone", size = 28.sp, align = TextAlign.Center) }
             Spacer(Modifier.height(12.dp))
@@ -115,7 +114,7 @@ fun LoginScreen(nav: Nav) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), horizontalArrangement = Arrangement.Center) {
-            Box(Modifier.clip(CircleShape).clickable { nav.push(Route.ConsoleLogin("")) }.padding(horizontal = 14.dp, vertical = 12.dp)) { Txt("OpenCode account", size = 15.sp, color = c.textDim) }
+            Box(Modifier.clip(CircleShape).clickable { nav.push(Route.ConsoleLogin("")) }.padding(horizontal = 14.dp, vertical = 12.dp)) { Txt("WideCode account", size = 15.sp, color = c.textDim) }
             Box(Modifier.clip(CircleShape).clickable { nav.push(Route.Providers) }.padding(horizontal = 14.dp, vertical = 12.dp)) { Txt("Other providers", size = 15.sp, color = c.textDim) }
         }
     }

@@ -43,6 +43,8 @@ export interface RepositoryCommand {
   readonly kind: "repository"
   readonly directory: string
   readonly install: ReadonlyArray<string>
+  /** Environment the server needs in `opencode.json`; it cannot be known before the checkout's own manifest is read. */
+  readonly environment?: Readonly<Record<string, string>>
 }
 
 export interface InstallPlan {
@@ -147,13 +149,18 @@ export function planMcp(source: Source, options: McpOptions = {}): InstallPlan {
     notes.push(`Runs ${source.name} through uvx, in an isolated Python environment.`)
   } else {
     const directory = `${HOME.extensions}/${name}`
-    requirements.push("git", "node")
+    // A checkout is one of two things in practice: a Node server with a `bin`, or a Python one with a console script.
+    // `npm install` on a Python repository fails with a sentence about a missing package.json, and the install used to
+    // stop there — the reason GhidraMCP read "Installed" and then never connected. The installer decides from what the
+    // checkout actually contains; the plan just has to make sure both runtimes can be there.
+    requirements.push("git", "node", "python")
     repository = {
       kind: "repository",
       directory,
       install: [BIN.npm, "install", "--omit=dev", "--no-audit", "--no-fund"],
+      ...(options.environment ? { environment: options.environment } : {}),
     }
-    notes.push(`Clones the repository into ${directory} and reads its own entry point from package.json.`)
+    notes.push(`Clones the repository into ${directory} and reads its own entry point from package.json or pyproject.toml.`)
     notes.push("A repository that only ships a remote MCP URL does not need this: add the URL instead.")
   }
 

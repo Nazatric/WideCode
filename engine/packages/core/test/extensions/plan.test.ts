@@ -46,13 +46,25 @@ describe("Extensions.Plan", () => {
       directory: "/root/.widecode/extensions/ghidra-mcp",
       install: ["/usr/bin/npm", "install", "--omit=dev", "--no-audit", "--no-fund"],
     })
-    // Java before Ghidra, and Ghidra implies the JRE it runs on
+    // Java before Ghidra, and Ghidra implies the JRE it runs on. Python is provisioned for every checkout, because
+    // whether it is a Node repository or a Python one is only visible in the files after the clone.
     expect(plan.steps.map((step) => step.id)).toEqual(["git", "node", "python", "jdk", "ghidra"])
-    expect(plan.notes.join(" ")).toContain("package.json")
+    expect(plan.notes.join(" ")).toContain("pyproject.toml")
+  })
+
+  test("a repository that needs a variable to start carries it into the entry written after the clone", () => {
+    // Ghidra headless finds its installation through GHIDRA_INSTALL_DIR. Without it the server starts and dies on its
+    // first line — the kind of failure that looks like a broken extension rather than a missing variable.
+    const plan = Extensions.Plan.planMcp(parse("github:samudoria/ghidra-headless-mcp"), {
+      requirement: ["git", "python", "jdk", "ghidra"],
+      environment: { GHIDRA_INSTALL_DIR: "/opt/ghidra" },
+    })
+    expect(plan.repository?.environment).toEqual({ GHIDRA_INSTALL_DIR: "/opt/ghidra" })
+    expect(plan.steps.map((step) => step.id)).toEqual(["git", "node", "python", "jdk", "ghidra"])
   })
 
   test("a heavy install says so before it starts", () => {
-    const plan = Extensions.Plan.planMcp(parse("github:bethington/ghidra-mcp"), { requirement: ["jdk", "ghidra"] })
+    const plan = Extensions.Plan.planMcp(parse("github:samudoria/ghidra-headless-mcp"), { requirement: ["jdk", "ghidra"] })
     expect(Extensions.Runtime.isHeavy(plan.steps)).toBe(true)
     expect(Extensions.Runtime.estimateMb(plan.steps)).toBeGreaterThan(400)
     expect(Extensions.Runtime.summary(plan.steps)).toContain("packages")

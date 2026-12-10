@@ -382,7 +382,7 @@ fun ChatScreen(id: String, nav: Nav, onMenu: () -> Unit) {
                             if (stall != null && !busy && !sendingNow) StallCard(stall, onAgain = {
                                 Graph.chats.stalled.value = Graph.chats.stalled.value - id
                                 stick = true
-                                scope.launch { runCatching { hub.send(ctx, id, stall.text, stall.atts) }.onFailure { hub.toasts.tryEmit(it.message ?: "Send failed") } }
+                                scope.launch { runCatching { hub.send(ctx, id, stall.text, stall.atts) }.onFailure { hub.failSend(id, it.message ?: "Send failed") } }
                             }, onHide = { Graph.chats.stalled.value = Graph.chats.stalled.value - id })
                         }
                     }
@@ -494,6 +494,23 @@ fun ChatScreen(id: String, nav: Nav, onMenu: () -> Unit) {
                     IconBtn(Ic.Close, { editing = null; state.clear() }, size = 40.dp, iconSize = 18.dp)
                 }
             }
+            // The chat's own send failure, where the person was typing — not a global overlay that follows them into
+            // Settings. Dismissible, and gone by itself after a while.
+            val sendError by hub.sendError.collectAsState()
+            sendError[id]?.let { message ->
+                LaunchedEffect(message) { kotlinx.coroutines.delay(15_000); hub.clearSendError(id) }
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 2.dp).fillMaxWidth()
+                        .clip(Oc.round(16.dp)).background(c.danger.copy(alpha = 0.10f)).border(1.dp, c.danger.copy(alpha = 0.35f), Oc.round(16.dp))
+                        .padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Ico(Ic.Warning, tint = c.danger, size = 18.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Txt(message, Modifier.weight(1f), size = 14.sp, color = c.text, lineHeight = 19.sp)
+                    IconBtn(Ic.Close, { hub.clearSendError(id) }, size = 36.dp, iconSize = 16.dp)
+                }
+            }
             app.ocmobile.ui.components.InterruptedCard(id)
             if (myQuestion == null && myPerm == null) app.ocmobile.ui.components.PreviewChips(chat, id, nav)
             // quick replies: one tap sends a phrase you use often
@@ -502,7 +519,7 @@ fun ChatScreen(id: String, nav: Nav, onMenu: () -> Unit) {
                 if (phrases.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     phrases.forEach { ph ->
                         Txt(ph, Modifier.clip(Oc.round(16.dp)).background(c.surface.copy(alpha = 0.9f)).border(1.dp, c.border, Oc.round(16.dp))
-                            .clickable { stick = true; scope.launch { runCatching { hub.send(ctx, id, ph, emptyList()) }.onFailure { hub.toasts.tryEmit(it.message ?: "Send failed") } } }
+                            .clickable { stick = true; scope.launch { runCatching { hub.send(ctx, id, ph, emptyList()) }.onFailure { hub.failSend(id, it.message ?: "Send failed") } } }
                             .padding(horizontal = 14.dp, vertical = 8.dp), size = 14.sp, raw = true)
                     }
                 }
@@ -543,7 +560,7 @@ fun ChatScreen(id: String, nav: Nav, onMenu: () -> Unit) {
                                 .onFailure {
                                     // the risk notice was declined: the text comes back to the input
                                     if (it is app.ocmobile.data.MegaSearch.Cancelled) { state.text = text; state.attachments.addAll(atts) }
-                                    else hub.toasts.tryEmit(it.message ?: "Send failed")
+                                    else hub.failSend(id, it.message ?: "Send failed")
                                 }
                             sendingNow = false
                         }

@@ -113,6 +113,10 @@ fun DiscoverScreen(nav: Nav) {
     val catalogError by Extensions.catalogError.collectAsState()
     var kind by remember { mutableStateOf("all") }
     var query by remember { mutableStateOf("") }
+    // The two remote indexes have their own boxes: what you search the catalog for and what you search skills.sh for
+    // are different questions.
+    var skillQuery by remember { mutableStateOf("") }
+    var registryQuery by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf<String?>(null) }
     var addLink by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<CatalogEntry?>(null) }
@@ -267,15 +271,26 @@ fun DiscoverScreen(nav: Nav) {
                 SectionLabel("Installed")
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     settled.forEach { e ->
+                        if (e.failed) {
+                            FailedCard(e, busy, onRetry = { act("retry") { Extensions.approve(e.id) } }) { remove = e }
+                            return@forEach
+                        }
                         ExtensionCard(
                             icon = iconOf(e.kind),
                             title = e.name,
                             // An MCP server's line is what the engine says about the connection, not just that a file
                             // lists it: "Installed" over a connection that was refused is the lie this screen avoids.
+                            // A failed install keeps its reason in `message`, and the reason is the whole value of the
+                            // card: "Failed · github:…" left the person with a dead entry and nothing to act on.
                             sub = listOfNotNull(
                                 e.connection ?: stateWords(e),
-                                e.source.takeIf { it.isNotBlank() },
+                                e.source.takeIf { it.isNotBlank() && e.connection == null },
                             ).joinToString(" · "),
+                            note = when {
+                                e.failed -> e.message.takeIf { it.isNotBlank() && it != "Failed" }
+                                e.status == "failed" || e.status == "needs_auth" -> e.message.takeIf { it.isNotBlank() && it != "Connected" }
+                                else -> null
+                            },
                             badge = null,
                             tone = when {
                                 e.status == "failed" || e.status == "needs_auth" || e.failed -> c.danger
@@ -352,10 +367,13 @@ fun DiscoverScreen(nav: Nav) {
                         "count; installing goes through the same Allow card as everything else.",
                     size = 14.sp, color = c.textDim, lineHeight = 20.sp,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Its own field: the search above this section filters the catalog, and typing there used to leave
+                // these two remote indexes searching for whatever the catalog filter happened to contain.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SearchPill(skillQuery, { skillQuery = it }, Modifier.weight(1f))
                     SmallButton(
-                        if (skillHits == null) "Search skills" else "Search again",
-                        onClick = { searchSkills(query) },
+                        if (skillHits == null) "Search" else "Again",
+                        onClick = { searchSkills(skillQuery) },
                     )
                 }
                 skillHits?.forEach { hit ->
@@ -369,7 +387,7 @@ fun DiscoverScreen(nav: Nav) {
                 }
                 if (skillHits != null && skillHits!!.isEmpty()) {
                     Txt(
-                        if (query.trim().length < 2) "Type at least two letters to search the index."
+                        if (skillQuery.trim().length < 2) "Type at least two letters to search the index."
                         else "The index answered with nothing for that search.",
                         size = 14.sp, color = c.textDim,
                     )
@@ -382,14 +400,15 @@ fun DiscoverScreen(nav: Nav) {
                     "Live search over registry.modelcontextprotocol.io. Servers that need a desktop are marked instead of offered: a link that cannot run here is worse than no link.",
                     size = 14.sp, color = c.textDim, lineHeight = 20.sp,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SmallButton(if (registry == null) "Search the registry" else "Search again", onClick = { searchRegistry(query) })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SearchPill(registryQuery, { registryQuery = it }, Modifier.weight(1f))
+                    SmallButton(if (registry == null) "Search" else "Again", onClick = { searchRegistry(registryQuery) })
                     if (registry != null && cursor != null) {
                         SmallButton("More", onClick = {
                             if (!registryBusy) {
                                 registryBusy = true
                                 scope.launch {
-                                    runCatching { Graph.api.extensionRegistry(query.trim().ifBlank { null }, cursor) }
+                                    runCatching { Graph.api.extensionRegistry(registryQuery.trim().ifBlank { null }, cursor) }
                                         .onSuccess { registry = (registry ?: emptyList()) + it.servers; cursor = it.next }
                                     registryBusy = false
                                 }
@@ -419,7 +438,11 @@ fun DiscoverScreen(nav: Nav) {
         ask(source, k)
     }
     detail?.let { entry ->
-        val here = Extensions.installed.collectAsState().value.any { it.name == entry.name && it.kind == entry.kind }
+        // One list decides "installed", and it is the engine's: matching on the install name alone said "Add" for a
+        // catalog row whose install had been named something else.
+        val here = Extensions.installed.collectAsState().value.any {
+            it.kind == entry.kind && (it.name == entry.name || it.catalog == entry.name)
+        }
         EntrySheet(entry, here, { detail = null }) { done ->
             askFrom(entry.source, entry.kind, entry.name) { error ->
                 // Parked means the Allow card is now on the screen behind this sheet, so get out of its way.
@@ -533,6 +556,7 @@ private fun ExtensionCard(
     badge: String?,
     tone: androidx.compose.ui.graphics.Color,
     trailing: (@Composable () -> Unit)? = null,
+    note: String? = null,
     onClick: () -> Unit,
 ) {
     val c = Oc.c
@@ -552,6 +576,10 @@ private fun ExtensionCard(
             if (sub.isNotBlank()) {
                 Spacer(Modifier.height(3.dp))
                 Txt(sub, size = 14.sp, color = c.textDim, maxLines = 2, lineHeight = 19.sp)
+            }
+            if (note != null) {
+                Spacer(Modifier.height(5.dp))
+                Txt(note, size = 13.sp, color = c.danger, lineHeight = 18.sp)
             }
         }
         if (trailing != null) {
@@ -627,12 +655,17 @@ private fun EntrySheet(entry: CatalogEntry, installed: Boolean, onDismiss: () ->
                             size = 13.sp, color = c.textDim, weight = FontWeight.Medium,
                         )
                         Spacer(Modifier.height(6.dp))
-                        Box(
-                            Modifier.fillMaxWidth().heightIn(max = 280.dp).clip(Oc.round(14.dp))
-                                .background(c.bg).border(1.dp, c.border, Oc.round(14.dp))
-                                .verticalScroll(rememberScrollState()).padding(12.dp),
-                        ) {
-                            Txt(preview!!.markdown, size = 12.sp, family = Oc.mono, lineHeight = 17.sp)
+                        if (preview!!.markdown.isBlank()) {
+                            // An empty frame reads as a broken screen. Say what the file is instead.
+                            Txt("Its SKILL.md is empty: installing it would add a skill with no instructions.", size = 13.sp, color = c.danger, lineHeight = 18.sp)
+                        } else {
+                            Box(
+                                Modifier.fillMaxWidth().heightIn(max = 280.dp).clip(Oc.round(14.dp))
+                                    .background(c.bg).border(1.dp, c.border, Oc.round(14.dp))
+                                    .verticalScroll(rememberScrollState()).padding(12.dp),
+                            ) {
+                                Txt(preview!!.markdown, size = 12.sp, family = Oc.mono, lineHeight = 17.sp)
+                            }
                         }
                     }
                     previewError != null -> Txt(previewError!!, size = 13.sp, color = c.danger, lineHeight = 18.sp)
@@ -702,6 +735,40 @@ private fun AddSheet(onDismiss: () -> Unit, onAdd: (String, String?) -> Unit) {
                 }
             }
             Pill("Ask to install", { onAdd(source.trim(), kind) }, Modifier.fillMaxWidth(), enabled = source.isNotBlank())
+        }
+    }
+}
+
+/**
+ * An install that failed, with the reason it failed and a way to run it again.
+ *
+ * The reason was already in the record — the engine keeps the failing command's last line in `message` — and the card
+ * dropped it, which left "Failed · github:owner/repo": a state, no cause, and no button. Retry approves the same
+ * record again, so it is the exact plan that failed rather than a fresh guess.
+ */
+@Composable
+private fun FailedCard(e: Extension, busy: String?, onRetry: () -> Unit, onRemove: () -> Unit) {
+    val c = Oc.c
+    Column(Modifier.fillMaxWidth().discoverCard().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp).clip(cardShape()).background(c.danger.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                Ico(iconOf(e.kind), tint = c.danger, size = 18.dp)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Txt(e.name, size = 16.sp, weight = FontWeight.Medium, maxLines = 1)
+                Txt(e.source.ifBlank { e.catalog }, size = 13.sp, color = c.textDim, maxLines = 1)
+            }
+        }
+        Txt(
+            e.message.takeIf { it.isNotBlank() && it != "Failed" } ?: "The install stopped without saying why. Run it again to see the failing step.",
+            Modifier.padding(top = 10.dp),
+            size = 13.sp, color = c.danger, lineHeight = 18.sp,
+        )
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val working = busy == "retry" || busy == e.id
+            app.ocmobile.ui.components.SmallButton(if (working) "Retrying…" else "Retry", { if (!working) onRetry() }, filled = true)
+            app.ocmobile.ui.components.SmallButton("Remove", onRemove, danger = true)
         }
     }
 }

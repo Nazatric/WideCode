@@ -55,6 +55,18 @@ class ChatHub(private val api: OpenCodeApi, private val events: EventHub, privat
         else msg.removePrefix("Error: ").lineSequence().first().trim().take(240)
     val toasts = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
+    /**
+     * A failure that belongs to one chat, keyed by session.
+     *
+     * A send error used to be a global toast, which the toast host re-emitted for as long as the server kept repeating
+     * the event: on a real phone `Missing key at ["model"]["id"]` sat over the top of the screen for forty seconds and
+     * followed the user through Settings, Providers and the drawer. A failure to send *this* message belongs above
+     * *this* composer, and nowhere else.
+     */
+    val sendError = MutableStateFlow<Map<String, String>>(emptyMap())
+    fun failSend(sessionId: String, message: String) { sendError.update { it + (sessionId to message) } }
+    fun clearSendError(sessionId: String) { sendError.update { it - sessionId } }
+
     private val chats = HashMap<String, Chat>()
 
     /** Tasks cut off when the server stopped: the chat offers to continue or cancel. */
@@ -265,11 +277,10 @@ class ChatHub(private val api: OpenCodeApi, private val events: EventHub, privat
             "session.error" -> {
                 if (p.obj("error")?.str("name") == "MessageAbortedError" || p.str("sessionID")?.let(::stoppedByHand) == true) return
                 val msg = p.obj("error")?.obj("data")?.str("message") ?: p.obj("error")?.str("name")
-                if (msg != null) p.str("sessionID")?.let { lastError[it] = msg }
+                if (msg != null) p.str("sessionID")?.let { lastError[it] = msg; failSend(it, readable(msg)) }
                 // the app itself cut the old turn to send a new message: the interruption is ours, not a failure
                 // (if it took the new message with it, the "reply didn't start" card says so)
                 if (p.str("sessionID")?.let { cutForSend[it]?.let { t -> System.currentTimeMillis() - t < 10_000 } } == true && msg?.let(::isInterrupt) != false) return
-                if (msg != null) toasts.tryEmit(readable(msg))
                 // Copilot's month is used up: carry on with the model that needs no account
                 val sid = p.str("sessionID")
                 if (sid != null && msg?.contains(ToolCallFix.COPILOT_CAPPED) == true && prefs.providerId == FreeModels.COPILOT_ID)
@@ -354,6 +365,7 @@ class ChatHub(private val api: OpenCodeApi, private val events: EventHub, privat
         val typed = text
         stalled.update { it - sessionId }
         lastError.remove(sessionId)
+        clearSendError(sessionId)
         // a Mega search: the risk notice on the first one, its instructions and web rules on every message
         val mega = MegaSearch.prepare(sessionId, text, internal)
         Sounds.play(Sounds.S.Send)
@@ -612,6 +624,25 @@ class ChatHub(private val api: OpenCodeApi, private val events: EventHub, privat
         val s = api.createSession(directory, permission = permissionRules())
         upsert(s)
         return s
+    }
+
+    /**
+     * Deletes a session that never received a message.
+     *
+     * A send that fails before the prompt is accepted used to leave the session behind, so ten failed sends left ten
+     * empty "New chat" rows in the drawer — the visible half of the `Missing key` failure, and the half that looked
+     * like the app was inventing chats. A session with history is never touched: a message that fails on an old chat is
+     * not a reason to delete the chat.
+     */
+    suspend fun discardIfEmpty(sessionId: String) {
+        val directory = all.value[sessionId]?.directory
+        val chat = chats[sessionId]
+        // The optimistic bubble is dropped by `send` before it rethrows, so "empty" here means nothing was accepted.
+        if (chat != null && chat.messages.isNotEmpty()) return
+        runCatching { api.deleteSession(sessionId, directory) }
+        all.update { it - sessionId }
+        chats.remove(sessionId)
+        publish()
     }
 }
 

@@ -106,6 +106,7 @@ import app.ocmobile.ui.screens.SkillsScreen
 import app.ocmobile.ui.screens.UsageScreen
 import app.ocmobile.ui.theme.Oc
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private const val DRAWER_WIDTH = 0.94f
@@ -477,7 +478,7 @@ private fun ConnectPrompt(nav: Nav) {
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Txt("OpenCode on it will work from this phone: chats, code and files.", size = 15.sp, color = c.textDim, lineHeight = 21.sp)
+            Txt("WideCode on it will work from this phone: chats, code and files.", size = 15.sp, color = c.textDim, lineHeight = 21.sp)
             Txt(o.url, size = 13.sp, family = Oc.mono, color = c.textDim)
             error?.let { Txt(it, size = 14.sp, color = c.danger) }
         }
@@ -510,7 +511,7 @@ private fun ServerBanner(rt: RuntimeState) {
                 else when (rt) {
                     is RuntimeState.Starting -> { Spinner(16.dp, stroke = 2.dp); Spacer(Modifier.width(10.dp)); Txt("Starting local server…", size = 14.sp) }
                     is RuntimeState.Crashed -> Txt("Server crashed — tap to restart", size = 14.sp, color = c.danger)
-                    else -> if (!Graph.paths.localSupported) Txt("This phone can't run OpenCode — tap to connect a computer", size = 14.sp, color = c.textDim)
+                    else -> if (!Graph.paths.localSupported) Txt("This phone can't run WideCode — tap to connect a computer", size = 14.sp, color = c.textDim)
                         else Txt("Server stopped — tap to start", size = 14.sp, color = c.textDim)
                 }
             }
@@ -595,13 +596,25 @@ private fun ToastHost() {
     val c = Oc.c
     var msg by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
-        Graph.chats.toasts.collect { msg = it; delay(3500); msg = null }
+        // collectLatest, not collect: two messages in a row used to queue, and each held the screen for its own full
+        // timeout — which is how a single failure turned into a minute of something stuck over the app.
+        Graph.chats.toasts.collectLatest {
+            msg = it
+            delay(if (it.length > 120) 6000L else 3200L)
+            msg = null
+        }
     }
     // Under the top bar, not over the composer: an error used to land on top of the text field and the mode chips,
     // covering the very things the message was about, and half of it was clipped by the input's own background.
     Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 72.dp), contentAlignment = Alignment.TopCenter) {
         AnimatedVisibility(msg != null) {
-            Box(Modifier.padding(horizontal = 24.dp).clip(Oc.round(20.dp)).background(c.surfaceHigh).border(1.dp, c.border, Oc.round(20.dp)).padding(horizontal = 18.dp, vertical = 12.dp)) {
+            Box(
+                Modifier.padding(horizontal = 24.dp).clip(Oc.round(20.dp)).background(c.surfaceHigh)
+                    .border(1.dp, c.border, Oc.round(20.dp))
+                    // A tap puts it away: the timer is a courtesy, not a lock.
+                    .clickable { msg = null }
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+            ) {
                 Txt(msg.orEmpty(), size = 15.sp, color = c.text, maxLines = 4)
             }
         }

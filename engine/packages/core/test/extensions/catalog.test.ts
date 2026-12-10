@@ -22,16 +22,34 @@ describe("Extensions.Catalog", () => {
 
   test("the reverse-engineering stack the handoff promises is in the catalog", () => {
     const names = Extensions.Catalog.MCP.map((entry) => entry.id)
-    expect(names).toEqual(expect.arrayContaining(["rea", "ghidra", "ghidra-mcp", "r2mcp", "context7", "github", "filesystem", "fetch", "sqlite", "playwright", "sequential-thinking"]))
+    expect(names).toEqual(expect.arrayContaining(["rea", "ghidra", "r2mcp", "context7", "github", "filesystem", "fetch", "sqlite", "playwright", "sequential-thinking"]))
+    // One Ghidra entry, and it is one that can actually start on a phone: Ghidra in-process through PyGhidra. The
+    // repository the old entry cloned is a Ghidra *extension* that needs a running GUI with its plugin loaded, so it
+    // installed and then never connected.
+    const ghidra = Extensions.Catalog.byId("ghidra")
+    expect(ghidra?.kind === "mcp" ? ghidra.source : "").toBe("github:samudoria/ghidra-headless-mcp")
+    expect(ghidra?.kind === "mcp" ? ghidra.environment : undefined).toEqual({ GHIDRA_INSTALL_DIR: "/opt/ghidra" })
     const skills = Extensions.Catalog.SKILLS.map((entry) => entry.source)
     expect(skills).toEqual(expect.arrayContaining(["github:aicodeking/leanrea", "github:vercel-labs/agent-skills", "github:anthropics/skills", "github:coderabbitai/skills"]))
   })
 
+  test("the Plugins tab has plugins in it, and every one of them is an installable npm package", () => {
+    // The tab was empty because nothing ever answered for `kind: "plugin"`. An empty tab is indistinguishable from a
+    // broken screen, so the catalog has to carry a few real ones.
+    const plugins = Extensions.Catalog.search({ kind: "plugin" })
+    expect(plugins.length).toBeGreaterThanOrEqual(3)
+    for (const entry of plugins) {
+      expect(entry.kind).toBe("plugin")
+      expect(Extensions.Source.parse(entry.source).kind).toBe("npm")
+      // A plugin is planned as the npm entry the engine loads; if that throws, the Add button cannot work.
+      expect(() => Extensions.Plan.planPlugin(Extensions.Source.parse(entry.source) as Extensions.Source.Source, {})).not.toThrow()
+    }
+    expect(plugins.map((entry) => entry.id)).toEqual(expect.arrayContaining(["dcp", "magic-context", "subagent-statusline", "unicorn"]))
+  })
+
   test("search narrows by words, kind and category", () => {
-    expect(Extensions.Catalog.search({ query: "ghidra" }).length).toBeGreaterThanOrEqual(2)
-    expect(Extensions.Catalog.search({ query: "ghidra", kind: "mcp" }).map((entry) => entry.id)).toEqual(
-      expect.arrayContaining(["ghidra", "ghidra-mcp"]),
-    )
+    expect(Extensions.Catalog.search({ query: "ghidra" }).length).toBeGreaterThanOrEqual(1)
+    expect(Extensions.Catalog.search({ query: "ghidra", kind: "mcp" }).map((entry) => entry.id)).toContain("ghidra")
     expect(Extensions.Catalog.search({ kind: "skill" }).every((entry) => entry.kind === "skill")).toBe(true)
     expect(Extensions.Catalog.search({ category: "reverse-engineering" }).map((entry) => entry.id)).toContain("r2mcp")
     expect(Extensions.Catalog.search({ query: "nothing-like-this" })).toEqual([])

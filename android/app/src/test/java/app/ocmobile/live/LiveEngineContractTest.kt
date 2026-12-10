@@ -3,7 +3,14 @@ package app.ocmobile.live
 import app.ocmobile.api.EngineEndpoint
 import app.ocmobile.api.OpenCodeApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -117,5 +124,116 @@ class LiveEngineContractTest {
         val status = api.mcpStatus()
         // The screen paints this object; it must parse with no servers as well as with some.
         assertNotNull(status)
+
+    /**
+     * `v1.0.2`, bug 1, proved on a running engine: the model switch takes `{id, providerID}`, and the shape that broke
+     * every send is refused by the same server with the same 400 the phone showed.
+     */
+    @Test(timeout = 120_000)
+    fun `a model switch is accepted with the reference the schema declares`() = runBlocking {
+        val session = api.createSession(directory, title = "model ref")
+        val (providerID, modelID) = pickModel()
+        // The call the app makes before every prompt: `POST /api/session/:id/model` with `{"model": {id, providerID}}`.
+        api.setSessionModel(session.id, directory, providerID, modelID, variant = null)
+
+        // And the body that used to be sent, on the same session: a contract that accepted both shapes would let the
+        // bug come back unnoticed, so this has to keep being refused.
+        val (code, body) = postModelRaw(
+            session.id,
+            buildJsonObject { put("model", buildJsonObject { put("providerID", providerID); put("modelID", modelID) }) },
+        )
+        assertEquals("the modelID shape must still be refused, got $code: $body", 400, code)
+        assertTrue("the engine names the missing key, as the phone showed: $body", body.contains("\"id\""))
+    }
+
+    /** `v1.0.2`, bug 1, end to end: a prompt sent with a real model reference is accepted, not 400. */
+    @Test(timeout = 180_000)
+    fun `a prompt with a real model reference is accepted`() = runBlocking {
+        val session = api.createSession(directory, title = "prompt with model")
+        val (providerID, modelID) = pickModel()
+        val parts = kotlinx.serialization.json.buildJsonArray {
+            add(kotlinx.serialization.json.buildJsonObject {
+                put("type", kotlinx.serialization.json.JsonPrimitive("text"))
+                put("text", kotlinx.serialization.json.JsonPrimitive("hi"))
+            })
+        }
+        // No provider key is configured in CI, so the turn itself may end in an error event — but the *request* must be
+        // accepted. A `Missing key` here is the exact failure of 1.0.1, and it throws out of promptAsync.
+        api.promptAsync(session.id, directory, parts, providerID, modelID, agent = null, variant = null)
+        val messages = api.messages(session.id, directory, limit = 50)
+        assertTrue("the user's message must be in the transcript", messages.any { it.info.role == "user" })
+    }
+
+    /** `v1.0.2`, bug 8: the Plugins tab must have something in it. */
+    @Test(timeout = 120_000)
+    fun `the catalog carries plugins, not only servers and skills`() = runBlocking {
+        val plugins = api.extensionCatalog(kind = "plugin")
+        assertTrue("GET /api/extensions/catalog?kind=plugin must return the shipped plugins, got ${plugins.size}", plugins.size >= 3)
+        assertTrue("they are npm packages, which is what the installer runs", plugins.all { it.source.startsWith("npm:") })
+    }
+
+    /** `v1.0.2`, bug 7: the Ghidra entry is the headless server that can start on a phone. */
+    @Test(timeout = 120_000)
+    fun `the shipped Ghidra entry is the headless one`() = runBlocking {
+        val ghidra = api.extensionCatalog(kind = "mcp").first { it.id == "ghidra" }
+        assertEquals("github:samudoria/ghidra-headless-mcp", ghidra.source)
+        assertTrue("it needs Python and Ghidra: ${ghidra.requirements}", ghidra.requirements.orEmpty().containsAll(listOf("python", "ghidra")))
+    }
+
+    /** `v1.0.2`, bug 7: the app's own bridge is listed from the start, never as something waiting to be added. */
+    @Test(timeout = 120_000)
+    fun `the phone bridge is already installed`() = runBlocking {
+        val rows = api.extensions(directory)
+        val phone = rows.firstOrNull { it.name == "phone" && it.kind == "mcp" }
+        assertNotNull("the phone connector must be in the list without asking: ${rows.map { it.id }}", phone)
+        assertTrue("and it must not be pending: ${phone!!.state}", phone.state == "installed")
+    }
+
+    /** `v1.0.2`, bug 5 and 7: a server that cannot connect carries the reason, in the same read the row paints. */
+    @Test(timeout = 180_000)
+    fun `a connector that cannot connect carries its reason`() = runBlocking {
+        // Nothing listens on port 1: the connection is refused immediately rather than timing out.
+        api.mcpAdd(
+            "contract-dead",
+            buildJsonObject { put("type", "remote"); put("url", "http://127.0.0.1:1/mcp"); put("enabled", true) },
+        )
+        runCatching { api.mcpConnect("contract-dead") }
+        val status = api.mcpStatus()
+        val row = status["contract-dead"] as? JsonObject
+        assertNotNull("the server must be listed: ${status.keys}", row)
+        assertEquals("failed", row!!["status"]?.jsonPrimitive?.content)
+        val error = row["error"]?.jsonPrimitive?.content.orEmpty()
+        assertTrue("the row must carry why it failed, got '$error'", error.isNotBlank())
+        runCatching { api.mcpDisconnect("contract-dead") }
+    }
+
+    /** A provider and model the engine itself lists, so the test never invents ids. */
+    private suspend fun pickModel(): Pair<String, String> {
+        for (provider in api.connectedProviders().providers) {
+            val model = provider.models.keys.firstOrNull { it.isNotBlank() }
+            if (model != null) return provider.id to model
+        }
+        error("the engine listed no models, so the model-switch contract cannot be checked")
+    }
+
+    /** Posts a raw body to the model route, bypassing the client's own builder, and returns the status and the body. */
+    private fun postModelRaw(sessionId: String, body: JsonObject): Pair<Int, String> {
+        val target = URL("$url/api/session/$sessionId/model?directory=" + URLEncoder.encode(directory, "UTF-8"))
+        val connection = (target.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 30_000
+            readTimeout = 30_000
+            setRequestProperty("content-type", "application/json")
+            setRequestProperty("authorization", "Basic " + Base64.getEncoder().encodeToString("opencode:$password".toByteArray()))
+        }
+        return try {
+            connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            code to (runCatching { stream?.readBytes()?.decodeToString() }.getOrNull() ?: "")
+        } finally {
+            connection.disconnect()
+        }
     }
 }

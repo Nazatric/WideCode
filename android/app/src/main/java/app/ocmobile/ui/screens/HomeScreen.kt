@@ -185,17 +185,21 @@ fun HomeScreen(nav: Nav, onMenu: () -> Unit, code: Boolean = false) {
                     val atts = state.attachments.toList()
                     state.clear(); sending = true; flightText = text
                     scope.launch {
+                        // The session this attempt created, if it got that far: a send that fails must not leave an
+                        // empty "New chat" in the drawer (one per failed attempt, which is what the model-key bug did).
+                        var created: String? = null
                         try {
                             val dir = if (code || Graph.devices.isRemote) Graph.prefs.currentDir else CHAT_DIR
                             if (!Graph.devices.isRemote) Graph.paths.host(dir).mkdirs()
                             val flight = launch { prog.animateTo(1f, androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
                             if (!app.ocmobile.data.MegaSearch.ready(null)) throw app.ocmobile.data.MegaSearch.Cancelled()
-                            val s = Graph.chats.createSession(dir)
+                            val s = Graph.chats.createSession(dir).also { created = it.id }
                             if (ghost) Graph.chats.markIncognito(s.id)
                             Graph.chats.send(ctx, s.id, text, atts)
                             flight.join()
                             nav.openChatInstant(s.id)
                         } catch (e: Exception) {
+                            created?.let { runCatching { Graph.chats.discardIfEmpty(it) } }
                             Graph.chats.toasts.tryEmit(e.message ?: "Could not start the chat")
                             state.text = text; state.attachments.addAll(atts)
                             flightText = null; prog.snapTo(0f)
@@ -264,7 +268,7 @@ private val tips = listOf(
     "Tap the ghost for a chat that leaves no trace.",
     "Scheduled runs a prompt every day at a time you pick.",
     "Switch the model right from the composer.",
-    "Attach screenshots and photos — OpenCode can read them.",
+    "Attach screenshots and photos — WideCode can read them.",
 )
 
 private val codeTips = listOf(

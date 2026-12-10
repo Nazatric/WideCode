@@ -38,7 +38,11 @@ it.live("starts with nothing installed and a catalog that works offline", () =>
     const { call } = yield* server
     const listed = yield* call("GET", "/api/extensions")
     expect(listed.status).toBe(200)
-    expect(listed.body).toEqual([])
+    // Not empty: the app's own bridge is built in, so it is listed as installed from the first start rather than
+    // offered as something to add (and never as "waiting for your Allow" — there is nothing to allow).
+    const seeded = listed.body as Array<{ id: string; state: string }>
+    expect(seeded.map((row) => row.id)).toEqual(["mcp:phone"])
+    expect(seeded[0]?.state).toBe("installed")
 
     const catalog = yield* call("GET", "/api/extensions/catalog?q=ghidra")
     expect(catalog.status).toBe(200)

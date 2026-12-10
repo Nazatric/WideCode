@@ -24,6 +24,7 @@ fun Mark(word: String, size: TextUnit, modifier: Modifier = Modifier, ink: Color
             withStyle(SpanStyle(color = faint)) { append(word.takeLast(1)) }
         },
         modifier, color = ink, fontSize = size, fontFamily = MarkFamily, letterSpacing = (-0.03).em, maxLines = 1,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
     )
 }
 

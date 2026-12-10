@@ -81,9 +81,16 @@ object PhoneBridge {
 
     fun previewUrl(guestPath: String) = "http://127.0.0.1:$PORT/preview/$token/" + guestPath.trimStart('/')
 
-    fun start() {
-        if (server != null) return
-        val s = runCatching { ServerSocket(PORT, 16, InetAddress.getByName("127.0.0.1")) }.getOrNull() ?: return
+    /** Whether the bridge is listening right now (the engine dials this port). */
+    val running: Boolean get() = server != null
+
+    /**
+     * Starts the bridge. Returns false when the port cannot be bound — that used to fail in silence, and the caller then
+     * asked the engine to dial a port nobody was listening on, which reads on screen as "the switch snapped back".
+     */
+    fun start(): Boolean {
+        if (server != null) return true
+        val s = runCatching { ServerSocket(PORT, 16, InetAddress.getByName("127.0.0.1")) }.getOrNull() ?: return false
         server = s
         thread(name = "phone-bridge", isDaemon = true) {
             while (!s.isClosed) {
@@ -91,6 +98,7 @@ object PhoneBridge {
                 thread(isDaemon = true) { runCatching { c.use { serve(it) } } }
             }
         }
+        return true
     }
 
     // ---------- registration in OpenCode ----------

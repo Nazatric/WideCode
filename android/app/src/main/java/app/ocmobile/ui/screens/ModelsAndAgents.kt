@@ -2,7 +2,9 @@ package app.ocmobile.ui.screens
 
 import app.ocmobile.ui.theme.screenBackdrop
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
@@ -142,9 +144,20 @@ fun AgentsScreen(nav: Nav) {
                 agents.forEach { a ->
                     SettingsRow(
                         a.name.replaceFirstChar { it.uppercase() }, subtitle = a.description, icon = Ic.Bot,
+                        // One row, side by side: the trailing slot holds both, and two siblings in it were drawn on top
+                        // of each other — the "Active" pill landed across the word "Edit".
                         trailing = {
-                            if (Graph.prefs.agent == a.name) Chip("Active", color = c.link)
-                            Txt("Edit", Modifier.clip(Oc.pill).clickable { editing = a.name }.padding(horizontal = 10.dp, vertical = 12.dp), size = 14.sp, color = c.textDim)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (Graph.prefs.agent == a.name) Chip("Active", color = c.link)
+                                Txt(
+                                    "Edit",
+                                    Modifier.clip(Oc.pill).clickable { editing = a.name }.padding(horizontal = 10.dp, vertical = 12.dp),
+                                    size = 14.sp, color = c.textDim,
+                                )
+                            }
                         },
                         onClick = {
                             Graph.prefs.agent = a.name

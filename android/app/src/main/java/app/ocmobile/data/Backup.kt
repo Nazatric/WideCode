@@ -73,7 +73,17 @@ object Backup {
     /** "Cancel" while it packs: tar is killed, the half-made archive goes and the server starts again. */
     fun cancelExport() { exportJob?.cancel() }
 
-    suspend fun export(ctx: Context) = withContext(Dispatchers.IO) {
+    suspend fun export(ctx: Context) = exportTo(ctx, null)
+
+    /**
+     * Packs everything and writes it to [target] when one is given — a file the person picked with Android's own save
+     * dialog — and to `Download/OpenCode` otherwise.
+     *
+     * A backup you cannot put anywhere useful is half a backup: the row was reported dead partly because the only
+     * destination was a MediaStore folder, and there was no way to hand a phone's chats to another phone through
+     * anything but that folder.
+     */
+    suspend fun exportTo(ctx: Context, target: Uri?) = withContext(Dispatchers.IO) {
         exportJob = coroutineContext[kotlinx.coroutines.Job]
         try {
             state.value = State.Working("Stopping the server")
@@ -87,9 +97,18 @@ object Backup {
                 if (rc != 0 && rc != 1) error("tar failed: " + log.lines().takeLast(3).joinToString(" "))
                 Graph.paths.host(TMP)
             }
-            state.value = State.Working("Saving to Downloads")
             val name = "opencode-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".tar.gz"
             val size = out.length()
+            if (target != null) {
+                state.value = State.Working("Saving the file")
+                ctx.contentResolver.openOutputStream(target)?.use { o -> out.inputStream().use { it.copyTo(o) } }
+                    ?: error("The file could not be opened for writing")
+                out.delete()
+                Graph.paths.host(PREFS_FILE).delete()
+                state.value = State.Saved("the file you chose ($name)", size)
+                return@withContext
+            }
+            state.value = State.Working("Saving to Downloads")
             if (Build.VERSION.SDK_INT >= 29) {
                 val v = ContentValues().apply {
                     put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, "application/gzip")

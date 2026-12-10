@@ -50,6 +50,12 @@ fun BackupScreen(nav: Nav) {
     val st by Backup.state.collectAsState()
     var pending by remember { mutableStateOf<android.net.Uri?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { pending = it }
+    // Android's own save dialog: the archive goes wherever the person says, which is also how it gets to another phone
+    // (a USB stick, a cloud folder, a share sheet).
+    var saving by remember { mutableStateOf(false) }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { uri ->
+        if (uri != null) scope.launch { try { Backup.exportTo(ctx, uri) } finally { saving = false } } else saving = false
+    }
     val busy = st is Backup.State.Working
     var exporting by remember { mutableStateOf(false) }
 
@@ -63,6 +69,16 @@ fun BackupScreen(nav: Nav) {
             SettingsGroup {
                 SettingsRow("Back up everything", subtitle = "Saved to Downloads/OpenCode", icon = Ic.Download,
                     onClick = { if (!busy && !Graph.devices.isRemote) { exporting = true; scope.launch { try { Backup.export(ctx) } finally { exporting = false } } } })
+                SettingsRow(
+                    "Back up to a file…",
+                    subtitle = "Pick where: a folder, a USB stick, a cloud drive",
+                    icon = Ic.FileUp,
+                    onClick = {
+                        if (busy || Graph.devices.isRemote) return@SettingsRow
+                        saving = true
+                        runCatching { saver.launch("widecode-backup.tar.gz") }.onFailure { saving = false }
+                    },
+                )
                 SettingsRow("Restore from a backup", subtitle = "Replaces what is here now", icon = Ic.Undo,
                     onClick = { if (!busy) picker.launch(arrayOf("*/*")) })
             }

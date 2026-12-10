@@ -45,6 +45,23 @@ Skills are folders in $DIR, one per skill, each with a SKILL.md:
         Skill(name ?: d.name, desc.orEmpty(), body, d.walkTopDown().count { it.isFile }, d)
     }?.sortedBy { it.name }.orEmpty()
 
+    /**
+     * The text of a skill the app did not create, from the path the engine reports.
+     *
+     * `GET /api/skill` answers with metadata only — no body. The detail sheet read `content` off that answer, which is
+     * never there, so a built-in skill opened onto an empty card. The file is on this phone: read it.
+     */
+    fun readAt(location: String): String? {
+        if (location.isBlank() || location == "<built-in>") return null
+        val direct = File(location)
+        val file = when {
+            direct.isFile -> direct
+            direct.isDirectory -> File(direct, "SKILL.md")
+            else -> File(Graph.paths.host(location), "SKILL.md")
+        }
+        return runCatching { file.takeIf { it.isFile }?.readText() }.getOrNull()
+    }
+
     /** name, description and body from SKILL.md. Without a header, everything is the body. */
     fun parse(text: String): Triple<String?, String?, String> {
         val t = text.replace("\r\n", "\n").trimStart('﻿')

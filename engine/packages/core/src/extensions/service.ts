@@ -125,8 +125,23 @@ export function preview(input: Request): InstallPlan & { readonly source: Source
   const kind = input.kind ?? infer(source)
   const name = input.name ?? suggestedName(source)
   switch (kind) {
-    case "mcp":
-      return { ...planMcp(source, { name, environment: input.environment, permissions: input.permissions }), source }
+    case "mcp": {
+      // A catalog entry knows things the source string does not: the runtime its server needs and the environment it
+      // will not start without. Both go into the plan, so an entry from the browser installs the same way a hand-typed
+      // one does — and an entry that needs Python gets Python.
+      const catalog = ExtensionCatalog.match(input.source)
+      const requirements = catalog?.kind === "mcp" ? catalog.requirements.slice() : []
+      const environment = { ...(catalog?.kind === "mcp" ? catalog.environment : undefined), ...input.environment }
+      return {
+        ...planMcp(source, {
+          name,
+          ...(Object.keys(environment).length > 0 ? { environment } : {}),
+          permissions: input.permissions,
+          requirement: requirements,
+        }),
+        source,
+      }
+    }
     case "skill":
       return { ...planSkill(source, { name, scope: input.scope }), source }
     case "plugin":
@@ -152,6 +167,39 @@ export const make = Effect.fn("Extensions.make")(function* (options: Options = {
   const records = yield* Ref.make<ReadonlyMap<string, Extension>>(
     new Map((seed as unknown as ReadonlyArray<Extension>).map((record) => [record.id, record])),
   )
+
+  /**
+   * The servers the app itself runs are listed from the first start, not offered as something to add.
+   *
+   * `builtin:phone` is the app's own bridge: it needs no install, no download and no approval, so a catalog card that
+   * said "Add → Waiting for your Allow → Installed" was a queue with nothing in it. A record that is already there —
+   * including one someone denied — is left alone.
+   */
+  yield* Ref.updateAndGet(records, (current) => {
+    const next = new Map(current)
+    for (const entry of ExtensionCatalog.MCP) {
+      if (!entry.source.startsWith("builtin:")) continue
+      const id = `mcp:${entry.source.slice("builtin:".length)}`
+      if (next.has(id)) continue
+      next.set(id, {
+        id,
+        kind: "mcp",
+        name: entry.id,
+        source: entry.source,
+        catalog: entry.name,
+        state: "installed",
+        permissions: entry.permissions,
+        downloadMb: 0,
+        heavy: false,
+        message: "Built into WideCode",
+        steps: [],
+        step: 0,
+        updatedAt: 0,
+        directory: "",
+      })
+    }
+    return next
+  })
 
   /** Rewrites the list beside the config. Failure is not fatal: the session still has the records in memory. */
   const save = Effect.gen(function* () {

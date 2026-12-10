@@ -142,7 +142,7 @@ fun SettingsScreen(nav: Nav, onMenu: () -> Unit) {
                 SettingsRow("OpenCode", subtitle = serverText, icon = Ic.Terminal, onClick = { nav.push(Route.OcSettings) })
                 SettingsRow("Connectors", subtitle = "MCP servers", icon = Ic.Puzzle, onClick = { nav.push(Route.Connectors) })
                 SettingsRow("GitHub", subtitle = if (app.ocmobile.data.GitHub.signedIn) "@" + prefs.githubLogin else "Let OpenCode work with your repos", icon = Ic.GitHub, onClick = { nav.push(Route.GitHub) })
-                SettingsRow("Phone tools", subtitle = if (prefs.phoneTools) "OpenCode can act on this phone" else "Off", icon = Ic.Phone, onClick = { nav.push(Route.PhoneTools) })
+                SettingsRow("Phone tools", subtitle = if (prefs.phoneTools) "WideCode can act on this phone" else "Off", icon = Ic.Phone, onClick = { nav.push(Route.PhoneTools) })
                 SettingsRow("Permissions", subtitle = mapOf("ask" to "Ask", "edits" to "Auto-edit", "auto" to "Auto")[prefs.permissionMode], icon = Ic.Shield, onClick = { nav.push(Route.PermissionsCfg) })
             }
             Spacer(Modifier.height(16.dp))
@@ -258,7 +258,13 @@ fun CapabilitiesScreen(nav: Nav) {
                 SettingsRow("Mega search", subtitle = if (prefs.megaEnabled) "Beta · in the model menu" else "Beta · off", icon = Ic.Globe, onClick = { nav.push(Route.MegaSettings) })
                 SettingsRow("Skills", subtitle = "${app.ocmobile.data.Skills.local().size} skills · type / in a chat", icon = Ic.Scroll, onClick = { nav.push(Route.Skills) })
                 SettingsRow("Discover", subtitle = "MCP servers and skills to install", icon = Ic.Puzzle, onClick = { nav.push(Route.Discover) })
-                SettingsRow("Phone files", subtitle = app.ocmobile.data.PhoneFiles.mode().title.lowercase(), icon = Ic.Folder, onClick = { nav.push(Route.FilesAccess) })
+                SettingsRow(
+                    "Phone files",
+                    subtitle = app.ocmobile.data.PhoneFiles.mode().title.lowercase() +
+                        if (app.ocmobile.data.PhoneFiles.granted(androidx.compose.ui.platform.LocalContext.current)) " · All-Files granted" else " · All-Files off",
+                    icon = Ic.Folder,
+                    onClick = { nav.push(Route.FilesAccess) },
+                )
             }
             // WideCode: the empty space under the list gets a small cloud with a hint
             if (Oc.look.id == "cloud") Column(Modifier.fillMaxWidth().padding(top = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -277,7 +283,7 @@ fun OcSettingsScreen(nav: Nav) {
     val c = Oc.c
     val rt by Graph.runtime.state.collectAsState()
     Column(Modifier.fillMaxSize().screenBackdrop("SettingsScreen3")) {
-        TopBar("OpenCode", left = { IconBtn(Ic.Back, { nav.pop() }) }, serif = true)
+        TopBar("WideCode", left = { IconBtn(Ic.Back, { nav.pop() }) }, serif = true)
         Column(Modifier.weight(1f).verticalScroll(app.ocmobile.ui.components.rememberKeptScroll("OcSettingsScreen")).navigationBarsPadding().padding(bottom = 32.dp)) {
             SettingsGroup {
                 SettingsRow("Providers", subtitle = "Sign-ins, API keys, your own server (Ollama, vLLM)", icon = Ic.Key, onClick = { nav.push(Route.Providers) })
@@ -496,6 +502,6 @@ private val TEXT_SIZES = listOf(
 private fun runningLine(rt: RuntimeState): String {
     val engine = (rt as RuntimeState.Running).version
     val app = app.ocmobile.BuildConfig.VERSION_NAME
-    return "Running · WideCode $app · OpenCode v2" +
+    return "Running · WideCode $app" +
         if (engine.isNotBlank() && engine != app) " · engine $engine" else ""
 }

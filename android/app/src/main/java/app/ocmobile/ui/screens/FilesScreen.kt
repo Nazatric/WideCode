@@ -72,6 +72,23 @@ fun FilesScreen(nav: Nav) {
     }
     LaunchedEffect(reload) { granted = PhoneFiles.granted(ctx) }
 
+    // Android's All-Files screen does not always come back through the launcher above: on some phones it is a system
+    // dialog that simply closes, and on others the switch is flipped from a notification. Re-reading on every resume is
+    // what makes the row say "granted" the moment it is true, instead of after a restart of the screen.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                val now = PhoneFiles.granted(ctx)
+                if (now != granted) granted = now
+                val saved = PhoneFiles.mode()
+                if (saved != mode) mode = saved
+            }
+        }
+        lifecycle.lifecycle.addObserver(observer)
+        onDispose { lifecycle.lifecycle.removeObserver(observer) }
+    }
+
     Column(Modifier.fillMaxSize().screenBackdrop("Files1")) {
         TopBar("Phone files", left = { IconBtn(Ic.Back, { nav.pop() }) })
         Column(
@@ -136,8 +153,7 @@ fun FilesScreen(nav: Nav) {
                     )
                     SmallButton("Restart engine now", onClick = {
                         applyNext = false
-                        Graph.runtime.stopServer()
-                        Graph.runtime.startServer()
+                        Graph.runtime.restartServer()
                         Graph.chats.toasts.tryEmit("Restarting: the phone's storage is remounted")
                     })
                 }

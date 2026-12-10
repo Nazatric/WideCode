@@ -29,6 +29,31 @@ export interface McpEntry {
   readonly permissions: ReadonlyArray<AndroidPermission>
   readonly badges: ReadonlyArray<Badge>
   readonly homepage?: string
+  /**
+   * Environment the server needs to start (a Ghidra install directory, a data folder).
+   *
+   * Without it a catalog entry could only be installed by hand-editing `opencode.json` afterwards, which is how a
+   * "working" catalog row ended in a server that failed on its first line for want of one variable.
+   */
+  readonly environment?: Readonly<Record<string, string>>
+}
+
+/**
+ * A plugin is an npm package the engine loads into itself.
+ *
+ * The Plugins tab was empty because this list did not exist: the search it runs could only ever answer with MCPs and
+ * skills, so a whole kind of extension had nothing behind it. These are real packages, all pure JavaScript with no
+ * native binaries, so they install and run inside PRoot on an arm64 phone.
+ */
+export interface PluginEntry {
+  readonly id: string
+  readonly kind: "plugin"
+  readonly name: string
+  readonly description: string
+  readonly category: "context" | "memory" | "ui" | "workflow"
+  readonly source: string
+  readonly badges: ReadonlyArray<Badge>
+  readonly homepage?: string
 }
 
 export interface SkillEntry {
@@ -42,7 +67,7 @@ export interface SkillEntry {
   readonly homepage?: string
 }
 
-export type Entry = McpEntry | SkillEntry
+export type Entry = McpEntry | SkillEntry | PluginEntry
 
 /**
  * A badge says what an entry costs before someone taps Add, so it is read from the source and the requirements and
@@ -53,6 +78,11 @@ const mcp = (entry: Omit<McpEntry, "kind" | "badges">): McpEntry => ({
   ...entry,
   kind: "mcp",
   badges: badgesFor(entry.source, entry.requirements),
+})
+const plugin = (entry: Omit<PluginEntry, "kind" | "badges">): PluginEntry => ({
+  ...entry,
+  kind: "plugin",
+  badges: badgesFor(entry.source),
 })
 const skill = (entry: Omit<SkillEntry, "kind" | "badges">): SkillEntry => ({
   ...entry,
@@ -83,23 +113,19 @@ export const MCP: ReadonlyArray<McpEntry> = [
   }),
   mcp({
     id: "ghidra",
-    name: "GhidraMCP",
-    description: "Ghidra headless as a tool: decompile functions, rename symbols, walk the call graph.",
+    name: "Ghidra headless",
+    // The old entry cloned LaurieWired/GhidraMCP: a Ghidra *extension* plus a client that talks to a running Ghidra with
+    // its plugin loaded. On a phone that is a server that can never start — no X display, no plugin install — which is
+    // exactly how it failed after "Installed". This one runs Ghidra in-process through PyGhidra: no GUI, no plugin, no
+    // bridge, just the analyzer.
+    description:
+      "Ghidra's headless analyzer as tools: import and auto-analyse a binary, then decompile it, disassemble it, follow references and annotate it. Runs Ghidra in-process — no GUI, no plugin.",
     category: "reverse-engineering",
-    source: "github:LaurieWired/GhidraMCP",
-    requirements: ["jdk", "ghidra", "python"],
+    source: "github:samudoria/ghidra-headless-mcp",
+    requirements: ["git", "python", "jdk", "ghidra"],
     permissions: [],
-    homepage: "https://github.com/LaurieWired/GhidraMCP",
-  }),
-  mcp({
-    id: "ghidra-mcp",
-    name: "ghidra-mcp",
-    description: "The other Ghidra bridge: a Python server over a Ghidra script, useful when one build lags a Ghidra release.",
-    category: "reverse-engineering",
-    source: "github:bethington/ghidra-mcp",
-    requirements: ["jdk", "ghidra", "python"],
-    permissions: [],
-    homepage: "https://github.com/bethington/ghidra-mcp",
+    environment: { GHIDRA_INSTALL_DIR: "/opt/ghidra" },
+    homepage: "https://github.com/samudoria/ghidra-headless-mcp",
   }),
   mcp({
     id: "r2mcp",
@@ -246,7 +272,44 @@ export const SKILLS: ReadonlyArray<SkillEntry> = [
   }),
 ]
 
-export const ALL: ReadonlyArray<Entry> = [...MCP, ...SKILLS]
+export const PLUGINS: ReadonlyArray<PluginEntry> = [
+  plugin({
+    id: "dcp",
+    name: "Dynamic Context Pruning",
+    description:
+      "Drops tool output the conversation has already moved past, so a long session on a phone-sized context stays inside the window instead of being compacted into guesses.",
+    category: "context",
+    source: "npm:@tarquinen/opencode-dcp",
+    homepage: "https://github.com/Tarquinen/opencode-dynamic-context-pruning",
+  }),
+  plugin({
+    id: "magic-context",
+    name: "Magic Context",
+    description: "Carries what a past session learned into the next one: cross-session memory and context management.",
+    category: "memory",
+    source: "npm:@cortexkit/opencode-magic-context",
+    homepage: "https://github.com/cortexkit/magic-context",
+  }),
+  plugin({
+    id: "subagent-statusline",
+    name: "Subagent Statusline",
+    description: "Puts the state of a running subagent on the status line, so a background job is visible instead of guessed at.",
+    category: "ui",
+    source: "npm:opencode-subagent-statusline",
+    homepage: "https://github.com/Joaquinvesapa/sub-agent-statusline",
+  }),
+  plugin({
+    id: "unicorn",
+    name: "Unicorn",
+    description:
+      "A collection of small plugins with their own switches: retries, a notepad, image handling, prompt search, notifications.",
+    category: "workflow",
+    source: "npm:@max10240/opencode-plugin-unicorn",
+    homepage: "https://github.com/Max10240/opencode-plugin-unicorn",
+  }),
+]
+
+export const ALL: ReadonlyArray<Entry> = [...MCP, ...SKILLS, ...PLUGINS]
 
 export function byId(id: string): Entry | undefined {
   return ALL.find((entry) => entry.id === id)

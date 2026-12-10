@@ -12,8 +12,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,6 +26,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.ocmobile.ui.theme.Oc
 
 /**
@@ -150,5 +154,30 @@ fun PixelWordmark(modifier: Modifier = Modifier, animate: Boolean = true, eggs: 
                 drawRect(colr, Offset(col * cell + (cell - side) / 2 + ox, r * cell + (cell - side) / 2 + oy), Size(side, side))
             }
         }
+    }
+}
+
+/**
+ * The app's name as a vector mark plus a wordmark, for the places that identify the app rather than decorate a chat.
+ *
+ * The pixel wordmark is a canvas of 47 columns: on a narrow phone it is a thin ribbon, its entry animation overshoots
+ * the canvas and the canvas clips, and "widecode" arrived on the sign-in screen reading "WidE". Type cannot be clipped
+ * by an animation, and the emblem is drawn, not typed — so the sign-in screen gets this instead.
+ */
+@Composable
+fun BrandLockup(emblem: androidx.compose.ui.unit.Dp = 52.dp, size: androidx.compose.ui.unit.TextUnit = 30.sp) {
+    val c = Oc.c
+    Column(
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        MiniMark(emblem)
+        androidx.compose.foundation.layout.Spacer(Modifier.height(14.dp))
+        Mark(
+            "WideCode",
+            size,
+            Modifier.fillMaxWidth(),
+            ink = c.text,
+        )
     }
 }

@@ -34,6 +34,12 @@ export const ExtensionsHandler = HttpApiBuilder.group(Api, "server.extensions", 
     const extensions = yield* ExtensionService.Service
     const locations = yield* LocationServiceMap.Service
 
+    /** The config key the app's own bridge uses for the phone connector ("phone" for the "Phone" record). */
+    const builtinPhoneName = (record: { readonly source?: string | undefined }) => {
+      const parts = (record.source ?? "").toLowerCase().split(/[:/]/)
+      return parts[parts.length - 1] ?? ""
+    }
+
     /**
      * Runs `effect` inside the project's own services.
      *
@@ -237,18 +243,37 @@ export const ExtensionsHandler = HttpApiBuilder.group(Api, "server.extensions", 
             return yield* new InvalidRequestError({
               message: "Only an MCP server can be switched on and off; a skill is used when the agent loads it.",
             })
-          const name = record.name
           const result = yield* inProject(
             record.directory,
             Effect.gen(function* () {
               const mcp = yield* McpService.Service
+              // The record's name is the catalog's ("Phone"), the config key is the server's ("phone"). Asking to
+              // connect the wrong one threw a "no such server" that was swallowed, so the switch reported nothing and
+              // looked like it had snapped back on its own.
+              const known = yield* mcp.servers()
+              const name =
+                known.find((item) => item.name === record.name) ??
+                known.find((item) => item.name.toLowerCase() === record.name.toLowerCase()) ??
+                known.find((item) => item.name.toLowerCase() === builtinPhoneName(record))
+              const server = name
+              if (server === undefined)
+                return {
+                  status: ctx.payload.enabled ? "failed" : "disabled",
+                  ...(ctx.payload.enabled
+                    ? {
+                        error: `No MCP server named ${record.name} is configured in this project, so there is nothing to connect. Open WideCode, turn the connector on there — its own bridge registers the entry — then try again.`,
+                      }
+                    : {}),
+                }
               yield* ctx.payload.enabled
-                ? mcp.connect(name).pipe(Effect.catch(() => Effect.void))
-                : mcp.disconnect(name).pipe(Effect.catch(() => Effect.void))
+                ? mcp.connect(server.name).pipe(Effect.catch(() => Effect.void))
+                : mcp.disconnect(server.name).pipe(Effect.catch(() => Effect.void))
               // The live switch is not the whole answer: without the file, a restart turns the server back on.
-              yield* Effect.promise(() => ExtensionHost.setEnabled(name, ctx.payload.enabled))
-              const server = (yield* mcp.servers()).find((item) => item.name === name)
-              return server?.status
+              yield* Effect.promise(() => ExtensionHost.setEnabled(server.name, ctx.payload.enabled))
+              // The live view after the switch: the engine's own verdict, not a guess. A server that vanished from
+              // the config between the two reads keeps the honest answer rather than an empty status.
+              const after = (yield* mcp.servers()).find((item) => item.name === server.name)
+              return after?.status ?? { status: ctx.payload.enabled ? "failed" : "disabled" }
             }),
           ).pipe(Effect.mapError((error) => new InvalidRequestError({ message: describe(error) })))
           return {

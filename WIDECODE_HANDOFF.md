@@ -414,6 +414,75 @@ self-contained agent, and `bun build --compile` is where the size comes from. An
 the tag cannot install `v1.0.0` over it, because CI-signed and keystore-signed APKs have different certificates; the
 release notes say to uninstall first.
 
+## 1.0.1: the first real-device report, and what each failure actually was (2026-12-08)
+
+`v1.0.0` installed and set up for the first time on real phones, and the report was three critical failures plus six UI
+faults. All nine are fixed on `arena/aa64e7a7-widecode`; the three critical ones are now proved against a **running
+engine** in CI rather than against a mock. Notes for the release live in `docs/releases/v1.0.1.md`.
+
+### 1. "The engine did not return the new session" (chat, all models, Build and Plan)
+
+`POST /api/session` answers `{"data": {"id": "ses_…", "location": {"directory": …}, …}}`. The client's `createSession`
+read the body and looked for the session in an array (`body as? JsonArray` → first element), found an object instead,
+and threw the sentence the screen showed. Nothing was ever wrong with the engine, the models or auth: the first call of
+the first screen misread the envelope, and because `createSession` failed before the prompt, the sidebar stayed empty
+too. `GET /api/session/:id/message` has the same `{data: [...]}` shape and had the same bug in `messages()`.
+
+Fix: one reader, `app/ocmobile/api/V2.kt` — `rows()` for `{data: […]}`/bare arrays, `row()` for `{data: {…}}`/bare
+objects — used by `createSession`, `getSession`, `fork`, `listSessions` and `messages`. The live contract test
+(`android/app/src/test/java/app/ocmobile/live/LiveEngineContractTest.kt`) creates a session, lists it, prompts "hi" and
+asserts the user's message is in the transcript.
+
+### 2. Discover: Add MCP / Add SKILL / Read SKILL.md did nothing
+
+Three faults on one button, in order of how they hid each other:
+
+- **A dropped refresh.** `Extensions.refresh()` returned immediately when a read was already in flight. After an Add,
+  the refresh that was supposed to surface the new "Waiting for you" card was the one dropped, and a read that never
+  finished left `Loading` set forever, so every later refresh — installs, approvals, toggles — did nothing. It is a
+  `Mutex` now.
+- **An error nobody could see.** The sheet handed failures to the global toast, which a sheet drawn over the screen can
+  cover. `EntrySheet` now owns its state: "Asking…" on the button, the exact sentence in the sheet, "Installed" for
+  what is already there, `Read SKILL.md` inline (spinner, then the Markdown, or the fetch error), and on `pending` the
+  sheet closes so the Allow card is not behind it.
+- **A directory that had to exist.** The engine refuses a request whose `directory` does not exist; the app names
+  `/root/chats`, which nothing created until a chat had been opened. `Extensions.chatDir()` creates it before every
+  call. The engine side already falls back to its own cwd for an empty directory.
+
+### 3. The `phone` connector switched itself back to disabled
+
+`builtin:phone` was planned like any npm server: a `config` entry on `:41337/mcp` with no token. The app's bridge is
+not that — it listens on 4097/4197 and wants `Authorization: Bearer <token>` — so the engine's connect attempt could
+only fail, and the row showed the resulting `failed`/snap-back with no explanation.
+
+Fix: `plan.ts` gives the built-in phone no `config` and exports `BUILTIN_PHONE_PORT = 4097`; `host.ts` returns early
+with "using the app's own bridge" instead of writing an entry; `Extensions.toggle` starts and registers `PhoneBridge`
+before asking the engine to connect; and `ConnectorsScreen` prints the engine's `error`/`status` under the row instead
+of swallowing it. Verified against a live engine with curl: approve → `installed`, toggle on → `failed` +
+`ECONNREFUSED` (correct: the bridge is not running in that sandbox), toggle off → `disabled`.
+
+### The six UI faults
+
+- Error banner over the composer → `ToastHost` is top-centre under the top bar.
+- `videcode` → the pixel wordmark is five columns per glyph; a four-column `w` is a `v`.
+- Phone files said "Nothing on the phone is visible" after All-Files Access was granted → `PhoneFiles.status()` now
+  says what the granted mode mounts, `binds()` creates the guest mount point (PRoot refuses a bind whose guest path is
+  missing), and choosing a mode offers the one restart the bind needs.
+- Heavy badges were hand-typed (`Playwright` wore "Needs JDK/Ghidra") → `badgesFor()` derives them from requirements;
+  `chromium` is a real requirement with a Playwright install step, and the badge is `Heavy · Needs Chromium/Node`.
+- Holiday countdown, cloud/Santa-hat icons, "OpenCode" in the sidebar and terminal look, "the little cloud" copy →
+  gone; the launcher is `ic_fg_widecode`, the ids `look_cloud`/`cloud_light` stay because they name manifest aliases.
+- `OpenCode 0.0.0-detached-91` in Settings → the engine build stamps `versionName` (workflow step `read the app's
+  version`), and `RuntimeController` only stores a version that is comparable with a release tag.
+
+### Proof that this release is different from the last one
+
+`build-android.yml` gained a `live-engine` job: it installs the engine, builds it for the runner, starts it on
+`127.0.0.1:4711` with a password, waits for `/api/info`, and runs the app's own `OpenCodeApi` against it
+(`:app:testDebugUnitTest --tests app.ocmobile.live.LiveEngineContractTest`). The tests skip without
+`WIDECODE_LIVE_ENGINE_URL`, and the job then fails on purpose if the report shows zero tests or a skip, so a broken boot
+cannot look like a green run. The release job now needs that job.
+
 ## Operational notes
 
 - `targetSdk = 28` is intentional: PRoot executes binaries from `filesDir`, which Android forbids from API 29 up.
